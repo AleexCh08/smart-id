@@ -4,6 +4,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLay
                              QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap
+import numpy as np
 
 # IMPORTACIONES MODULARES
 from core.camera import VideoThread
@@ -17,6 +18,7 @@ class MainWindow(QMainWindow):
         self.resize(1250, 750)
 
         self.analyzer = FaceAnalyzer()
+        self.image_processor = ImageProcessor()
         self.thread = VideoThread(camera_index=0)
 
         self.current_processed_frame = None
@@ -35,6 +37,9 @@ class MainWindow(QMainWindow):
 
         self.countdown_value = 3  # Segundos para esperar
         self.is_auto_capturing = False  # Bandera para saber si estamos contando
+        self.showing_preview = False  # Bandera para evitar bucle infinito
+        self.preview_raw_img = None # Variable para la imagen estática en edición
+        self.preview_mask = None
 
         # Bandera de modo debug
         self.debug_mode = False
@@ -141,11 +146,13 @@ class MainWindow(QMainWindow):
         self.brightness_value = value
         texto = f"+{value}" if value > 0 else f"{value}"
         self.lbl_brightness_val.setText(texto)
+        if self.showing_preview: self.update_preview_display()
 
     def update_contrast(self, value):
         self.contrast_value = value
         texto = f"+{value}" if value > 0 else f"{value}"
         self.lbl_contrast_val.setText(texto)
+        if self.showing_preview: self.update_preview_display()
 
     def reset_image_controls(self):
         self.slider_brightness.setValue(0)
@@ -174,13 +181,28 @@ class MainWindow(QMainWindow):
             layout.addWidget(lbl)
             self.check_labels[key] = lbl
 
+        self.buttons_layout = QHBoxLayout()
+        # BOTÓN 1: Capturar (Modo Vivo) / Descartar (Modo Preview)
         self.btn_capture = QPushButton("CAPTURAR ID")
         self.btn_capture.setMinimumHeight(50)
+        self.btn_capture.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_capture.setStyleSheet(
             "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
         self.btn_capture.setEnabled(False)
-        self.btn_capture.clicked.connect(self.save_photo)
-        layout.addWidget(self.btn_capture)
+        self.btn_capture.clicked.connect(self.handle_capture_click)
+        self.buttons_layout.addWidget(self.btn_capture)
+
+        # BOTÓN 2: Guardar Final (Solo visible en Preview)
+        self.btn_save_final = QPushButton("💾 GUARDAR FOTO")
+        self.btn_save_final.setMinimumHeight(50)
+        self.btn_save_final.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_save_final.setStyleSheet(
+            "background-color: #28a745; color: white; font-weight: bold; font-size: 14px; margin-top: 10px;")
+        self.btn_save_final.clicked.connect(self.final_save_action)
+        self.btn_save_final.setVisible(False)  # Empieza oculto
+        self.buttons_layout.addWidget(self.btn_save_final)
+
+        layout.addLayout(self.buttons_layout)
 
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
@@ -250,6 +272,9 @@ class MainWindow(QMainWindow):
         self.debug_group.setVisible(checked)
 
     def update_image(self, cv_img):
+        if self.showing_preview: # SI ESTAMOS EN PREVIEW, NO HACEMOS NADA
+            return
+
         try:
             if cv_img is None: return
             # PRE-PROCESAMIENTO (Brillo/Contraste)
@@ -355,38 +380,45 @@ class MainWindow(QMainWindow):
                 label.setStyleSheet("color: #f44336; font-size: 13px; padding: 4px; border-bottom: 1px solid #ddd;")
 
     def save_photo(self):
-        if self.current_processed_frame is None:
-            return
+        if self.current_processed_frame is None: return
 
         try:
-            # Deshabilitamos el botón temporalmente para evitar doble click
-            self.btn_capture.setEnabled(False)
+            # 1. Detener cámara y temporizadores
+            self.auto_capture_timer.stop()
+            self.is_auto_capturing = False
+            self.showing_preview = True  # Bloqueamos update_image
+
+            if self.thread.isRunning():
+                self.thread.stop()
+
             self.btn_capture.setText("PROCESANDO...")
-            QApplication.processEvents()  # Forzar a la UI a mostrar el cambio
+            self.btn_capture.repaint()  # Forzar actualización visual
+            QApplication.processEvents()
 
-            from core.image_processing import ImageProcessor
-            processor = ImageProcessor()
+            # 2. Obtener CAPAS usando el procesador YA CARGADO
+            # Usamos self.image_processor en vez de crear uno nuevo
+            self.preview_raw_img, self.preview_mask = self.image_processor.get_preview_data(
+                self.current_processed_frame, self.last_valid_pts
+            )
 
-            # Copiamos el frame para que el hilo de la cámara no lo pise
-            frame_to_save = self.current_processed_frame.copy()
-            face_pts = self.last_valid_pts.copy()
+            if self.preview_raw_img is not None:
+                # 3. Mostrar controles de edición
+                self.btn_capture.setText("❌ DESCARTAR")
+                self.btn_capture.setStyleSheet("background-color: #dc3545; color: white; font-weight: bold;")
+                self.btn_capture.setEnabled(True)
+                self.btn_save_final.setVisible(True)
 
-            final_photo = processor.process_id_photo(frame_to_save, face_pts)
-
-            if final_photo is not None:
-                filename = f"ID_{int(time.time())}.jpg"
-                cv2.imwrite(filename, final_photo)
-                self.btn_capture.setText("¡EXITO! GUARDADO")
+                # Renderizar primera vez
+                self.update_preview_display()
             else:
-                self.btn_capture.setText("ERROR EN PROCESADO")
-
-            # Restaurar después de un momento
-            QTimer.singleShot(2000, self.reset_capture_button)
+                print("Error: get_preview_data devolvió None")
+                self.reset_session()
 
         except Exception as e:
-            print(f"Error al guardar: {e}")
-            self.btn_capture.setText("CRASH AL GUARDAR")
-            QTimer.singleShot(2000, self.reset_capture_button)
+            print(f"CRASH EN SAVE_PHOTO: {e}")
+            import traceback
+            traceback.print_exc()  # Esto te dirá la línea exacta del error
+            self.reset_session()
 
     def reset_capture_button(self):
         self.btn_capture.setText("CAPTURAR ID")
@@ -458,3 +490,70 @@ class MainWindow(QMainWindow):
         else:
             # Actualizamos el número en el botón
             self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
+
+    def handle_capture_click(self):
+        if self.showing_preview:
+            self.reset_session()
+        else:
+            self.save_photo()
+
+    def update_preview_display(self):
+        if self.preview_raw_img is None or not self.showing_preview: return
+
+        alpha = 1.0 + (self.contrast_value / 100.0)
+        beta = self.brightness_value
+        adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
+
+        bg_white = np.ones_like(adjusted_face) * 255
+        mask_condition = self.preview_mask > 0
+        final_view = np.where(mask_condition, adjusted_face, bg_white)
+
+        rgb_preview = cv2.cvtColor(final_view, cv2.COLOR_BGR2RGB)
+        h, w, ch = rgb_preview.shape
+        qt_img = QImage(rgb_preview.data, w, h, ch * w, QImage.Format.Format_RGB888)
+        self.image_label.setPixmap(QPixmap.fromImage(qt_img).scaled(800, 600, Qt.AspectRatioMode.KeepAspectRatio))
+
+    def final_save_action(self):
+        """Guarda la composición final en disco"""
+        if self.preview_raw_img is None: return
+
+        try:
+            # 1. Replicar la mezcla final
+            alpha = 1.0 + (self.contrast_value / 100.0)
+            beta = self.brightness_value
+            adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
+
+            bg_white = np.ones_like(adjusted_face) * 255
+            mask_condition = self.preview_mask > 0
+            final_img = np.where(mask_condition, adjusted_face, bg_white)
+
+            # 2. Guardar
+            filename = f"ID_FINAL_{int(time.time())}.jpg"
+            cv2.imwrite(filename, final_img)
+            print(f"Foto guardada: {filename}")
+
+            # 3. Reiniciar
+            self.reset_session()
+
+        except Exception as e:
+            print(f"Error al guardar: {e}")
+
+    def reset_session(self):
+        self.showing_preview = False
+        self.is_auto_capturing = False
+        self.countdown_value = 3
+        self.preview_raw_img = None  # Limpiamos memoria
+
+        # Restaurar UI
+        self.btn_save_final.setVisible(False)  # Ocultar botón Guardar
+        self.btn_capture.setText("CAPTURAR ID")
+        self.btn_capture.setEnabled(False)
+        self.btn_capture.setStyleSheet(
+            "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
+
+        if not self.thread.isRunning():
+            self.thread._run_flag = True
+            self.thread.start()
+
+        # Opcional: Resetear sliders al volver a empezar
+        self.reset_image_controls()
