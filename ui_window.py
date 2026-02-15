@@ -28,6 +28,14 @@ class MainWindow(QMainWindow):
         self.frame_counter = 0  # Necesario para el conteo de frames
         self.last_results = None  # Necesario para guardar la caché del análisis
 
+        # VARIABLES PARA AUTO-CAPTURA
+        self.auto_capture_timer = QTimer()
+        self.auto_capture_timer.setInterval(1000)  # 1 segundo (1000 ms)
+        self.auto_capture_timer.timeout.connect(self.tick_countdown)
+
+        self.countdown_value = 3  # Segundos para esperar
+        self.is_auto_capturing = False  # Bandera para saber si estamos contando
+
         # Bandera de modo debug
         self.debug_mode = False
 
@@ -74,14 +82,10 @@ class MainWindow(QMainWindow):
         # --- SECCIONES DEL PANEL ---
         self.setup_image_controls()
         self.setup_checklist_controls()
-        self.setup_debug_panel()  # <--- Nuevo panel de debug
 
         # Checkbox de Aceleración ---
-        self.chk_gpu = QCheckBox("Modo Alto Rendimiento (Sim. GPU)")
-        self.chk_gpu.setStyleSheet("color: cyan; font-weight: bold; margin-top: 5px;")
-        # Conectamos a una función que reinicia el analizador
-        self.chk_gpu.toggled.connect(self.toggle_performance_mode)
-        self.controls_layout.addWidget(self.chk_gpu)
+        self.setup_advanced_controls()
+        self.setup_debug_panel()  # <--- Nuevo panel de debug
 
     def setup_image_controls(self):
         group = QGroupBox("1. Ajustes de Imagen")
@@ -120,8 +124,9 @@ class MainWindow(QMainWindow):
         self.btn_reset_img = QPushButton("↺ Reiniciar Valores")
         self.btn_reset_img.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_reset_img.setStyleSheet("background-color: #555; color: white; font-size: 11px; padding: 4px;")
+        self.btn_reset_img.setFixedWidth(120)
         self.btn_reset_img.clicked.connect(self.reset_image_controls)
-        layout.addWidget(self.btn_reset_img, 4, 0, 1, 2)
+        layout.addWidget(self.btn_reset_img, 4, 0, 1, 2, Qt.AlignmentFlag.AlignCenter)
 
         # --- DEBUG (Lo mantenemos al final) ---
         self.chk_debug = QCheckBox("Modo Depuración / Calibración")
@@ -247,21 +252,16 @@ class MainWindow(QMainWindow):
     def update_image(self, cv_img):
         try:
             if cv_img is None: return
-
-            # --- 1. PRE-PROCESAMIENTO (Brillo/Contraste) ---
-            # Esto se hace SIEMPRE, para que la imagen se vea bien
+            # PRE-PROCESAMIENTO (Brillo/Contraste)
             use_gpu = self.chk_gpu.isChecked()
+            alpha_calc = 1.0 + (self.contrast_value / 100.0)
 
             if use_gpu:
-                # Simulación GPU con OpenCL (UMat)
                 umat_img = cv2.UMat(cv_img)
-                processed_umat = cv2.convertScaleAbs(umat_img, alpha=1.0 + (self.contrast_value / 50.0),
-                                                     beta=self.brightness_value)
+                processed_umat = cv2.convertScaleAbs(umat_img, alpha=alpha_calc, beta=self.brightness_value)
                 processed_img = processed_umat.get()
             else:
-                # Procesamiento estándar CPU
-                processed_img = cv2.convertScaleAbs(cv_img, alpha=1.0 + (self.contrast_value / 50.0),
-                                                    beta=self.brightness_value)
+                processed_img = cv2.convertScaleAbs(cv_img, alpha=alpha_calc, beta=self.brightness_value)
 
             # --- 2. LÓGICA DE ANÁLISIS INTELIGENTE ---
             self.frame_counter += 1
@@ -314,17 +314,19 @@ class MainWindow(QMainWindow):
 
             self.update_checklist_ui(status)
 
-            # --- 3. LÓGICA DEL BOTÓN CAPTURAR ---
+            # --- 3. LÓGICA DE AUTO-CAPTURA Y BOTÓN ---
             # Usamos 'is_ready' que viene del cálculo actual O del caché
             if is_ready:
                 self.current_processed_frame = processed_img
                 self.last_valid_pts = pts
                 self.btn_capture.setEnabled(True)
+                self.start_auto_capture()
                 self.btn_capture.setStyleSheet(
                     "background-color: #28a745; color: white; font-weight: bold; font-size: 14px; margin-top: 10px;")
             else:
                 self.current_processed_frame = None
                 self.btn_capture.setEnabled(False)
+                self.cancel_auto_capture()
                 self.btn_capture.setStyleSheet(
                     "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
 
@@ -395,7 +397,64 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def toggle_performance_mode(self, checked):
-        # Reiniciamos el FaceAnalyzer con la nueva configuración
         # True = Modelo Pesado (GPU), False = Modelo Ligero (CPU)
         print(f"Cambiando modo. GPU Activa: {checked}")
         self.analyzer = FaceAnalyzer(use_gpu_mode=checked)
+
+    def setup_advanced_controls(self):
+        group = QGroupBox("3. Avanzado")
+        layout = QVBoxLayout()
+
+        # --- Checkbox de Aceleración ---
+        # Lo movimos aquí desde init_ui
+        self.chk_gpu = QCheckBox("Modo Alto Rendimiento (Sim. GPU)")
+        self.chk_gpu.setStyleSheet("color: cyan; font-weight: bold;")
+        self.chk_gpu.setToolTip("Activa detección de iris y validación en todos los cuadros (Más lento en CPU antigua)")
+        self.chk_gpu.toggled.connect(self.toggle_performance_mode)
+        layout.addWidget(self.chk_gpu)
+
+        group.setLayout(layout)
+        self.controls_layout.addWidget(group)
+
+    def start_auto_capture(self):
+        """Inicia la cuenta regresiva si no está ya corriendo"""
+        if not self.is_auto_capturing:
+            self.is_auto_capturing = True
+            self.countdown_value = 3  # Reiniciamos a 3 segundos
+            self.auto_capture_timer.start()
+
+            # Cambio visual inmediato
+            self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
+            self.btn_capture.setStyleSheet("""
+                background-color: #ff9800; 
+                color: white; 
+                font-weight: bold; 
+                font-size: 16px; 
+                border: 2px solid white;
+            """)
+
+    def cancel_auto_capture(self):
+        """Detiene la cuenta si el usuario se mueve"""
+        if self.is_auto_capturing:
+            self.is_auto_capturing = False
+            self.auto_capture_timer.stop()
+            self.countdown_value = 3
+
+            # Restauramos el botón a su estado normal (deshabilitado o habilitado lo manejará update_image)
+            self.btn_capture.setText("CAPTURAR ID")
+            # El estilo lo actualizará update_image en el siguiente ciclo
+
+    def tick_countdown(self):
+        """Se ejecuta cada segundo"""
+        self.countdown_value -= 1
+
+        if self.countdown_value <= 0:
+            # ¡TIEMPO CUMPLIDO!
+            self.auto_capture_timer.stop()
+            self.is_auto_capturing = False
+            self.btn_capture.setText("¡CAPTURANDO!")
+            self.btn_capture.setStyleSheet("background-color: #28a745; color: white;")
+            self.save_photo()  # Tomamos la foto
+        else:
+            # Actualizamos el número en el botón
+            self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
