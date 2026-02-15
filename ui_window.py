@@ -16,7 +16,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Sistema de Captura ID - SmartID")
-        self.resize(1250, 750)
+        self.resize(1280, 720)
 
         self.analyzer = FaceAnalyzer()
         self.image_processor = ImageProcessor()
