@@ -5,11 +5,14 @@ from scipy.spatial import distance as dist
 
 
 class FaceAnalyzer:
-    def __init__(self):
+    def __init__(self, use_gpu_mode=False):
         self.mp_face_mesh = mp.solutions.face_mesh
+        # SI ES CPU: Apagamos refine_landmarks para ganar velocidad (modelo ligero)
+        # SI ES GPU: Lo encendemos para máxima precisión (modelo pesado)
+        self.refine_iris = use_gpu_mode
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             max_num_faces=1,
-            refine_landmarks=True,  # Esto activa los puntos del iris
+            refine_landmarks=self.refine_iris,  # Esto activa los puntos del iris
             min_detection_confidence=0.5,
             min_tracking_confidence=0.5
         )
@@ -59,7 +62,7 @@ class FaceAnalyzer:
                 return img_out, status, metrics, False, None
 
             lms = lms_list[0].landmark
-            if len(lms) < 478: return img_out, status, metrics, False, None
+            if len(lms) < 468: return img_out, status, metrics, False, None
 
             status["face_detected"] = True
             pts = np.array([np.multiply([p.x, p.y], [w, h]).astype(int) for p in lms])
@@ -86,9 +89,13 @@ class FaceAnalyzer:
             l_ear, r_ear = self.ear(pts[self.LEFT_EYE]), self.ear(pts[self.RIGHT_EYE])
             if (l_ear + r_ear) / 2 > self.TH_EAR:
                 status["eyes"] = True
-                g_ok, g_off = self.check_gaze(lms)
-                status["gaze"] = g_ok
-                metrics["gaze"] = g_off
+                if self.refine_iris:
+                    g_ok, g_off = self.check_gaze(lms)
+                    status["gaze"] = g_ok
+                    metrics["gaze"] = g_off
+                else:
+                    status["gaze"] = True
+                    metrics["gaze"] = 0
 
             # 4. Calidad ROI y FONDO
             roi = image[y1:y2, x1:x2]

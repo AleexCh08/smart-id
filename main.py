@@ -11,6 +11,13 @@ except:
 
 def main():
     app = QApplication(sys.argv)
+
+    try:
+        import os
+        os.environ["OPENCV_OPENCL_DEVICE"] = "gpu"
+    except:
+        pass
+
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

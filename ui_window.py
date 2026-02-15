@@ -10,11 +10,10 @@ from core.camera import VideoThread
 from core.face_analyzer import FaceAnalyzer
 from core.image_processing import ImageProcessor
 
-
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Sistema de Captura ID - Proyecto Final PDI")
+        self.setWindowTitle("Sistema de Captura ID - SmartID")
         self.resize(1250, 750)
 
         self.analyzer = FaceAnalyzer()
@@ -26,13 +25,17 @@ class MainWindow(QMainWindow):
         self.check_labels = {}
         self.last_valid_pts = None
 
+        self.frame_counter = 0  # Necesario para el conteo de frames
+        self.last_results = None  # Necesario para guardar la caché del análisis
+
         # Bandera de modo debug
         self.debug_mode = False
 
         self.init_ui()
 
         self.thread.change_pixmap_signal.connect(self.update_image)
-        self.thread.start()
+        # self.thread.start() <--- Descomentar para iniciar la camara al ejecutar
+        self.camera_active = False
 
     def init_ui(self):
         self.central_widget = QWidget()
@@ -51,10 +54,34 @@ class MainWindow(QMainWindow):
         self.controls_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.main_layout.addLayout(self.controls_layout)
 
+        # BOTÓN DE CÁMARA
+        self.btn_camera_toggle = QPushButton("📸 INICIAR CÁMARA")
+        self.btn_camera_toggle.setMinimumHeight(45)
+        self.btn_camera_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_camera_toggle.setStyleSheet("""
+                    QPushButton {
+                        background-color: #28a745; 
+                        color: white; 
+                        font-weight: bold; 
+                        font-size: 14px; 
+                        border-radius: 5px;
+                    }
+                    QPushButton:hover { background-color: #218838; }
+                """)
+        self.btn_camera_toggle.clicked.connect(self.toggle_camera)
+        self.controls_layout.addWidget(self.btn_camera_toggle)
+
         # --- SECCIONES DEL PANEL ---
         self.setup_image_controls()
         self.setup_checklist_controls()
         self.setup_debug_panel()  # <--- Nuevo panel de debug
+
+        # Checkbox de Aceleración ---
+        self.chk_gpu = QCheckBox("Modo Alto Rendimiento (Sim. GPU)")
+        self.chk_gpu.setStyleSheet("color: cyan; font-weight: bold; margin-top: 5px;")
+        # Conectamos a una función que reinicia el analizador
+        self.chk_gpu.toggled.connect(self.toggle_performance_mode)
+        self.controls_layout.addWidget(self.chk_gpu)
 
     def setup_image_controls(self):
         group = QGroupBox("1. Ajustes de Imagen")
@@ -142,6 +169,39 @@ class MainWindow(QMainWindow):
         # Ocultar por defecto
         self.debug_group.setVisible(False)
 
+    def toggle_camera(self):
+        if not self.thread.isRunning():
+            self.thread._run_flag = True
+            self.thread.start()
+
+            self.btn_camera_toggle.setText("DETENER CÁMARA")
+            self.btn_camera_toggle.setStyleSheet("""
+                QPushButton {
+                    background-color: #dc3545; 
+                    color: white; 
+                    font-weight: bold; 
+                    font-size: 14px; 
+                    border-radius: 5px;
+                }
+                QPushButton:hover { background-color: #c82333; }
+            """)
+        else:
+            self.thread.stop()
+            self.image_label.setPixmap(QPixmap())
+            self.image_label.setText("CÁMARA PAUSADA")
+
+            self.btn_camera_toggle.setText("INICIAR CÁMARA")
+            self.btn_camera_toggle.setStyleSheet("""
+                QPushButton {
+                    background-color: #28a745; 
+                    color: white; 
+                    font-weight: bold; 
+                    font-size: 14px; 
+                    border-radius: 5px;
+                }
+                QPushButton:hover { background-color: #218838; }
+            """)
+
     def toggle_debug_view(self, checked):
         self.debug_mode = checked
         self.debug_group.setVisible(checked)
@@ -150,32 +210,74 @@ class MainWindow(QMainWindow):
         try:
             if cv_img is None: return
 
-            # 1. PDI Manual
-            alpha = 1.0 + (self.contrast_value / 50.0)
-            beta = self.brightness_value
-            processed_img = cv2.convertScaleAbs(cv_img, alpha=alpha, beta=beta)
+            # --- 1. PRE-PROCESAMIENTO (Brillo/Contraste) ---
+            # Esto se hace SIEMPRE, para que la imagen se vea bien
+            use_gpu = self.chk_gpu.isChecked()
 
-            # 2. Análisis
-            analyzed_img, status, metrics, is_ready, pts = self.analyzer.process(processed_img)
+            if use_gpu:
+                # Simulación GPU con OpenCL (UMat)
+                umat_img = cv2.UMat(cv_img)
+                processed_umat = cv2.convertScaleAbs(umat_img, alpha=1.0 + (self.contrast_value / 50.0),
+                                                     beta=self.brightness_value)
+                processed_img = processed_umat.get()
+            else:
+                # Procesamiento estándar CPU
+                processed_img = cv2.convertScaleAbs(cv_img, alpha=1.0 + (self.contrast_value / 50.0),
+                                                    beta=self.brightness_value)
 
-            # 3. Actualizar UI General
+            # --- 2. LÓGICA DE ANÁLISIS INTELIGENTE ---
+            self.frame_counter += 1
+
+            # Definir si toca analizar en este cuadro
+            # Si es Modo GPU -> Analiza SIEMPRE (True)
+            # Si es Modo CPU -> Analiza solo 1 de cada 3 cuadros
+            should_analyze = True if use_gpu else (self.frame_counter % 3 == 0)
+
+            if should_analyze:
+                # CÁLCULO PESADO (Validaciones)
+                analyzed_img, status, metrics, is_ready, pts = self.analyzer.process(processed_img)
+                self.last_results = (status, metrics, is_ready, pts)
+
+                # Actualizamos DEBUG solo cuando hay datos nuevos
+                if self.debug_mode and metrics:
+                    try:
+                        self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
+                        self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
+                        self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
+                        self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
+                        self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)}")
+                        self.lbl_gaze.setText(f"BG Std: {metrics.get('bg_std', 0)}")
+                    except:
+                        pass
+            else:
+                # RECUPERAR DE CACHÉ OPTIMIZADO
+                if self.last_results:
+                    status, metrics, is_ready, pts = self.last_results
+
+                    analyzed_img = processed_img.copy()
+                    h, w, _ = analyzed_img.shape
+                    cv2.ellipse(analyzed_img, (w // 2, int(h * 0.35)),
+                                (int(w * 0.14), int(h * 0.20)), 0, 0, 360, (255, 255, 0), 1)
+
+                    if pts is not None and len(pts) > 0:
+                        import numpy as np
+                        x1, y1 = np.min(pts, axis=0)
+                        x2, y2 = np.max(pts, axis=0)
+
+                        x1, y1 = max(0, x1), max(0, y1)
+                        x2, y2 = min(w, x2), min(h, y2)
+
+                        color = (0, 255, 0) if is_ready else (0, 0, 255)
+                        cv2.rectangle(analyzed_img, (x1, y1), (x2, y2), color, 2)
+
+                else:
+                    analyzed_img = processed_img
+                    status, metrics, is_ready, pts = {}, {}, False, None
+
             self.update_checklist_ui(status)
 
-            # 4. MODO DEBUG (Protegido contra crashes)
-            if self.debug_mode and metrics:
-                # Usamos try/except individual para cada label por si acaso
-                try:
-                    self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
-                    self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
-                    self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
-                    self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
-                    self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)}")
-                    # Mostramos la nueva métrica de fondo para calibrar
-                    self.lbl_gaze.setText(f"BG Std: {metrics.get('bg_std', 0)}")
-                except Exception as e:
-                    print(f"Error actualizando labels de debug: {e}")
-
-            # 5. Lógica del Botón
+            # --- 3. LÓGICA DEL BOTÓN CAPTURAR ---
+            # Usamos 'is_ready' que viene del cálculo actual O del caché
             if is_ready:
                 self.current_processed_frame = processed_img
                 self.last_valid_pts = pts
@@ -188,11 +290,13 @@ class MainWindow(QMainWindow):
                 self.btn_capture.setStyleSheet(
                     "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
 
-            # 6. Renderizado final con validación de dimensiones
+            # --- 4. RENDERIZADO FINAL EN PANTALLA ---
             if analyzed_img is not None:
                 rgb_image = cv2.cvtColor(analyzed_img, cv2.COLOR_BGR2RGB)
                 h, w, ch = rgb_image.shape
                 qt_img = QImage(rgb_image.data, w, h, ch * w, QImage.Format.Format_RGB888)
+
+                # Escalado eficiente
                 self.image_label.setPixmap(
                     QPixmap.fromImage(qt_img.scaled(800, 600, Qt.AspectRatioMode.KeepAspectRatio)))
 
@@ -251,3 +355,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self.thread.stop()
         event.accept()
+
+    def toggle_performance_mode(self, checked):
+        # Reiniciamos el FaceAnalyzer con la nueva configuración
+        # True = Modelo Pesado (GPU), False = Modelo Ligero (CPU)
+        print(f"Cambiando modo. GPU Activa: {checked}")
+        self.analyzer = FaceAnalyzer(use_gpu_mode=checked)
