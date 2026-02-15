@@ -1,7 +1,8 @@
 import cv2
 import time
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLayout,
-                             QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication)
+                             QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication,
+                             QSizePolicy)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap
 import numpy as np
@@ -182,24 +183,33 @@ class MainWindow(QMainWindow):
             self.check_labels[key] = lbl
 
         self.buttons_layout = QHBoxLayout()
-        # BOTÓN 1: Capturar (Modo Vivo) / Descartar (Modo Preview)
+        self.buttons_layout.setSpacing(10)  # Espacio entre botones
+
+        # Estilo base común para mantener coherencia
+        base_style = """
+                    QPushButton { font-weight: bold; font-size: 14px; border-radius: 5px; padding: 10px; }
+                    QPushButton:disabled { background-color: #444; color: gray; }
+                """
+
+        # BOTÓN 1: Capturar / Descartar
         self.btn_capture = QPushButton("CAPTURAR ID")
         self.btn_capture.setMinimumHeight(50)
         self.btn_capture.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_capture.setStyleSheet(
-            "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
+        # Hacemos que se expanda horizontalmente
+        self.btn_capture.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_capture.setStyleSheet(base_style + "QPushButton { background-color: #444; color: gray; }")
         self.btn_capture.setEnabled(False)
         self.btn_capture.clicked.connect(self.handle_capture_click)
         self.buttons_layout.addWidget(self.btn_capture)
 
-        # BOTÓN 2: Guardar Final (Solo visible en Preview)
+        # BOTÓN 2: Guardar Foto
         self.btn_save_final = QPushButton("💾 GUARDAR FOTO")
         self.btn_save_final.setMinimumHeight(50)
         self.btn_save_final.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_save_final.setStyleSheet(
-            "background-color: #28a745; color: white; font-weight: bold; font-size: 14px; margin-top: 10px;")
+        self.btn_save_final.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_save_final.setStyleSheet(base_style + "QPushButton { background-color: #28a745; color: white; }")
         self.btn_save_final.clicked.connect(self.final_save_action)
-        self.btn_save_final.setVisible(False)  # Empieza oculto
+        self.btn_save_final.setVisible(False)
         self.buttons_layout.addWidget(self.btn_save_final)
 
         layout.addLayout(self.buttons_layout)
@@ -208,7 +218,6 @@ class MainWindow(QMainWindow):
         self.controls_layout.addWidget(group)
 
     def setup_debug_panel(self):
-        """Crea el panel oculto con los datos crudos"""
         self.debug_group = QGroupBox("Datos en Tiempo Real (Debug)")
         self.debug_group.setStyleSheet("background-color: #333; color: #00ff00; font-family: Consolas;")
         layout = QGridLayout()
