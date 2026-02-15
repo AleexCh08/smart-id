@@ -55,7 +55,7 @@ class MainWindow(QMainWindow):
         self.main_layout.addLayout(self.controls_layout)
 
         # BOTÓN DE CÁMARA
-        self.btn_camera_toggle = QPushButton("📸 INICIAR CÁMARA")
+        self.btn_camera_toggle = QPushButton("INICIAR CÁMARA")
         self.btn_camera_toggle.setMinimumHeight(45)
         self.btn_camera_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_camera_toggle.setStyleSheet("""
@@ -85,28 +85,66 @@ class MainWindow(QMainWindow):
 
     def setup_image_controls(self):
         group = QGroupBox("1. Ajustes de Imagen")
-        layout = QVBoxLayout()
+        layout = QGridLayout()
 
-        layout.addWidget(QLabel("Brillo:"))
+        # --- BRILLO ---
+        self.lbl_brightness_txt = QLabel("Brillo:")
+        self.lbl_brightness_val = QLabel("0")  # Indicador numérico
+        self.lbl_brightness_val.setStyleSheet("color: #00aaff; font-weight: bold;")
+
         self.slider_brightness = QSlider(Qt.Orientation.Horizontal)
         self.slider_brightness.setRange(-100, 100)
-        self.slider_brightness.valueChanged.connect(lambda v: setattr(self, 'brightness_value', v))
-        layout.addWidget(self.slider_brightness)
+        self.slider_brightness.setValue(0)
+        # Conectamos a una función dedicada, no a una lambda, para poder actualizar el texto
+        self.slider_brightness.valueChanged.connect(self.update_brightness)
 
-        layout.addWidget(QLabel("Contraste:"))
+        layout.addWidget(self.lbl_brightness_txt, 0, 0)
+        layout.addWidget(self.lbl_brightness_val, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.slider_brightness, 1, 0, 1, 2)  # Ocupa 2 columnas
+
+        # --- CONTRASTE ---
+        self.lbl_contrast_txt = QLabel("Contraste:")
+        self.lbl_contrast_val = QLabel("0")  # Indicador numérico
+        self.lbl_contrast_val.setStyleSheet("color: #00aaff; font-weight: bold;")
+
         self.slider_contrast = QSlider(Qt.Orientation.Horizontal)
         self.slider_contrast.setRange(-100, 100)
-        self.slider_contrast.valueChanged.connect(lambda v: setattr(self, 'contrast_value', v))
-        layout.addWidget(self.slider_contrast)
+        self.slider_contrast.setValue(0)
+        self.slider_contrast.valueChanged.connect(self.update_contrast)
 
-        # Toggle para Debug
-        self.chk_debug = QCheckBox("Activar Modo Depuración / Calibración")
+        layout.addWidget(self.lbl_contrast_txt, 2, 0)
+        layout.addWidget(self.lbl_contrast_val, 2, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.slider_contrast, 3, 0, 1, 2)
+
+        # --- BOTÓN DE REINICIO ---
+        self.btn_reset_img = QPushButton("↺ Reiniciar Valores")
+        self.btn_reset_img.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_reset_img.setStyleSheet("background-color: #555; color: white; font-size: 11px; padding: 4px;")
+        self.btn_reset_img.clicked.connect(self.reset_image_controls)
+        layout.addWidget(self.btn_reset_img, 4, 0, 1, 2)
+
+        # --- DEBUG (Lo mantenemos al final) ---
+        self.chk_debug = QCheckBox("Modo Depuración / Calibración")
         self.chk_debug.setStyleSheet("color: orange; font-weight: bold; margin-top: 10px;")
         self.chk_debug.toggled.connect(self.toggle_debug_view)
-        layout.addWidget(self.chk_debug)
+        layout.addWidget(self.chk_debug, 5, 0, 1, 2)
 
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
+
+    def update_brightness(self, value):
+        self.brightness_value = value
+        texto = f"+{value}" if value > 0 else f"{value}"
+        self.lbl_brightness_val.setText(texto)
+
+    def update_contrast(self, value):
+        self.contrast_value = value
+        texto = f"+{value}" if value > 0 else f"{value}"
+        self.lbl_contrast_val.setText(texto)
+
+    def reset_image_controls(self):
+        self.slider_brightness.setValue(0)
+        self.slider_contrast.setValue(0)
 
     def setup_checklist_controls(self):
         group = QGroupBox("2. Validación Automática")
