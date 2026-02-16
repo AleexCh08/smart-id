@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLay
                              QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication,
                              QSizePolicy)
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QImage, QPixmap
+from PyQt6.QtGui import QImage, QPixmap, QIcon
 import numpy as np
 
 # IMPORTACIONES MODULARES
@@ -16,6 +16,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Sistema de Captura ID - SmartID")
+        self.setWindowIcon(QIcon("assets/logo.png"))
         self.resize(1280, 720)
 
         self.analyzer = FaceAnalyzer()
