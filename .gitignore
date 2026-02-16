@@ -4,4 +4,5 @@ __pycache__/
 *.pyc
 *.jpg
 *.png
+!assets/logo.png
 .python-version
