@@ -321,6 +321,7 @@ class MainWindow(QMainWindow):
         # Quitamos bordes inferiores para un look más limpio, usamos iconos y colores
         self.checks_config = {
             "face_detected": "Rostro Detectado",
+            "no_hands": "Rostro Sin Manos",
             "centered": "Rostro Centrado",
             "distance": "Distancia Correcta",
             "pose": "Postura Correcta",

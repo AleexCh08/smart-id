@@ -18,7 +18,20 @@ class FaceAnalyzer:
             min_tracking_confidence=0.5
         )
 
-        # --- UMBRALES CALIBRADOS ---
+        # DETECTOR DE MANOS
+        self.mp_hands = mp.solutions.hands
+        self.hands_detector = self.mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=2, # Detectamos 2 manos
+            min_detection_confidence=0.5,
+            model_complexity=0
+        )
+
+        # Variables para optimización
+        self.frame_count = 0
+        self.last_hands_detected = False
+
+        # UMBRALES CALIBRADOS
         self.TH_BLUR = 30.0
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
@@ -66,7 +79,6 @@ class FaceAnalyzer:
         ])
 
     def set_thresholds(self, thresholds: dict):
-        """Actualiza los umbrales dinámicamente desde la UI"""
         if "blur" in thresholds: self.TH_BLUR = thresholds["blur"]
         if "ear" in thresholds: self.TH_EAR = thresholds["ear"]
         if "gaze" in thresholds: self.TH_GAZE = thresholds["gaze"]
@@ -83,17 +95,23 @@ class FaceAnalyzer:
         h, w, _ = image.shape
         img_out = image.copy()
 
+        self.frame_count += 1
+
         status = {
             "face_detected": False, "centered": False, "distance": False,
             "pose": False, "gaze": False, "eyes": False, "mouth": False,
+            "no_hands": True,
             "lighting": False, "lighting_uniform": False, "sharpness": False, "background_ok": False
         }
         metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "lighting_dev": 0, "gaze": 0, "mouth": 0}
 
-        # NOTA: He borrado la elipse amarilla que estaba aquí al principio.
-
         try:
             rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+            if self.frame_count % 5 == 0:
+                hands_res = self.hands_detector.process(rgb) # Procesar manos
+                self.last_hands_detected = False
+                self.cached_hands_landmarks = hands_res.multi_hand_landmarks
+
             res = self.face_mesh.process(rgb)
             lms_list = getattr(res, 'multi_face_landmarks', None)
 
@@ -111,6 +129,23 @@ class FaceAnalyzer:
             # Coordenadas Bbox
             x1, y1 = np.clip(np.min(pts, axis=0), 0, [w, h])
             x2, y2 = np.clip(np.max(pts, axis=0), 0, [w, h])
+
+            # Validar manos
+            hands_on_face = False
+            if hasattr(self, 'cached_hands_landmarks') and self.cached_hands_landmarks:
+                for hand_lms in self.cached_hands_landmarks:
+                    for h_lm in hand_lms.landmark:
+                        hx, hy = int(h_lm.x * w), int(h_lm.y * h)
+                        pad = 30
+                        if (x1 - pad) < hx < (x2 + pad) and (y1 - pad) < hy < (y2 + pad):
+                            hands_on_face = True
+                            break
+                    if hands_on_face: break
+
+            if hands_on_face:
+                status["no_hands"] = False
+            else:
+                status["no_hands"] = True
 
             # 1. Centrado
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
