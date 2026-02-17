@@ -6,11 +6,15 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLay
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QIcon
 import numpy as np
+import winsound
 
 # IMPORTACIONES MODULARES
 from core.camera import VideoThread
 from core.face_analyzer import FaceAnalyzer
 from core.image_processing import ImageProcessor
+
+import json
+import os
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -64,7 +68,9 @@ class MainWindow(QMainWindow):
         # Bandera de modo debug
         self.debug_mode = False
 
+        self.CONFIG_FILE = "thresholds.json"
         self.init_ui()
+        self.load_config() # Cargar después de init_ui para tener los sliders listos
 
         self.thread.change_pixmap_signal.connect(self.update_image)
         # self.thread.start() <--- Descomentar para iniciar la camara al ejecutar
@@ -78,6 +84,9 @@ class MainWindow(QMainWindow):
         self.main_layout = QHBoxLayout(self.central_widget)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
+
+        # --- 0. PANEL DE CALIBRACIÓN (IZQUIERDA - OCULTO) ---
+        self.setup_left_debug_panel()
 
         # --- 1. ÁREA DE VISOR (IZQUIERDA) ---
         # Un contenedor negro puro para el video
@@ -135,6 +144,98 @@ class MainWindow(QMainWindow):
         self.setup_debug_panel()
 
         self.controls_layout.addStretch() # Espaciador para empujar opciones avanzadas al fondo
+
+    def setup_left_debug_panel(self):
+        self.left_debug_container = QWidget()
+        self.left_debug_container.setFixedWidth(250)
+        self.left_debug_container.setStyleSheet("background-color: #252526; border-right: 1px solid #333;")
+        layout = QVBoxLayout(self.left_debug_container)
+        layout.setContentsMargins(15, 20, 15, 20)
+        layout.setSpacing(10)
+
+        title = QLabel("CALIBRACIÓN")
+        title.setStyleSheet("font-weight: bold; color: #4dc4ff; font-size: 14px; margin-bottom: 10px;")
+        layout.addWidget(title)
+
+        self.threshold_sliders = {}
+        
+        # Configuración de Sliders: (Key, Label, Min, Max, Default, Scale)
+        sliders_cfg = [
+            ("blur", "Nitidez (Blur)", 0, 100, 30, 1),
+            ("ear", "Ojos (EAR)", 10, 40, 20, 100),
+            ("gaze", "Mirada (Gaze)", 1, 30, 8, 100),
+            ("yaw", "Giro (Yaw)", 5, 45, 15, 1),
+            ("pitch", "Inclin. (Pitch)", 5, 45, 15, 1),
+            ("roll", "Rotación (Roll)", 5, 45, 12, 1),
+            ("mouth", "Boca (Ratio)", 5, 80, 30, 100),
+            ("bg", "Fondo (STD)", 10, 100, 40, 1),
+            ("dist_min", "Dist. Min", 5, 30, 12, 100),
+            ("dist_max", "Dist. Max", 20, 50, 22, 100),
+        ]
+
+        for key, name, v_min, v_max, v_def, scale in sliders_cfg:
+            lbl_box = QHBoxLayout()
+            lbl_name = QLabel(name)
+            lbl_name.setStyleSheet("color: #aaa; font-size: 11px;")
+            lbl_val = QLabel(str(v_def/scale if scale > 1 else v_def))
+            lbl_val.setStyleSheet("color: #4dc4ff; font-weight: bold;")
+            lbl_box.addWidget(lbl_name)
+            lbl_box.addStretch()
+            lbl_box.addWidget(lbl_val)
+            layout.addLayout(lbl_box)
+
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(v_min, v_max)
+            slider.setValue(v_def)
+            slider.valueChanged.connect(lambda v, k=key, s=scale, l=lbl_val: self.on_threshold_changed(k, v, s, l))
+            layout.addWidget(slider)
+            self.threshold_sliders[key] = (slider, scale, lbl_val) # Guardamos también el label
+            layout.addSpacing(5)
+
+        layout.addStretch()
+        self.left_debug_container.setVisible(False)
+        self.main_layout.insertWidget(0, self.left_debug_container)
+
+    def on_threshold_changed(self, key, value, scale, label):
+        val = value / scale
+        label.setText(f"{val:.2f}" if scale > 1 else str(value))
+        self.analyzer.set_thresholds({key: val})
+        self.save_config()
+
+    def save_config(self):
+        """Guarda los umbrales actuales en un archivo JSON."""
+        config = {}
+        for key, (slider, scale, label) in self.threshold_sliders.items():
+            config[key] = slider.value()
+        
+        try:
+            with open(self.CONFIG_FILE, 'w') as f:
+                json.dump(config, f)
+        except Exception as e:
+            print(f"Error al guardar config: {e}")
+
+    def load_config(self):
+        """Carga los umbrales desde el archivo JSON."""
+        if not os.path.exists(self.CONFIG_FILE):
+            return
+
+        try:
+            with open(self.CONFIG_FILE, 'r') as f:
+                config = json.load(f)
+            
+            # Bloqueamos señales temporalmente para no disparar save_config en cada update
+            for key, config_item in self.threshold_sliders.items():
+                if key in config:
+                    slider, scale, label = config_item
+                    slider.blockSignals(True)
+                    slider.setValue(config[key])
+                    slider.blockSignals(False)
+                    
+                    val = config[key] / scale
+                    label.setText(f"{val:.2f}" if scale > 1 else str(config[key]))
+                    self.analyzer.set_thresholds({key: val})
+        except Exception as e:
+            print(f"Error al cargar config: {e}")
 
     def setup_image_controls(self):
         group = QGroupBox("AJUSTES DE IMAGEN")  # Título en mayúsculas estilo técnico
@@ -225,7 +326,9 @@ class MainWindow(QMainWindow):
             "pose": "Postura Correcta",
             "gaze": "Mirada al Frente",
             "eyes": "Ojos Abiertos",
-            "lighting": "Iluminación",
+            "mouth": "Boca Cerrada",
+            "lighting": "Iluminación General",
+            "lighting_uniform": "Luz Uniforme",
             "sharpness": "Enfoque",
             "background_ok": "Fondo Uniforme"
         }
@@ -286,7 +389,8 @@ class MainWindow(QMainWindow):
         self.lbl_roll = QLabel("Roll: 0")
         self.lbl_blur = QLabel("Blur: 0")
         self.lbl_light = QLabel("Luz: 0")
-        self.lbl_gaze = QLabel("Gaze Offset: 0")
+        self.lbl_gaze = QLabel("Gaze: 0")
+        self.lbl_mouth = QLabel("Mouth: 0")
 
         layout.addWidget(self.lbl_yaw, 0, 0)
         layout.addWidget(self.lbl_pitch, 0, 1)
@@ -294,6 +398,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.lbl_blur, 1, 1)
         layout.addWidget(self.lbl_light, 2, 0)
         layout.addWidget(self.lbl_gaze, 2, 1)
+        layout.addWidget(self.lbl_mouth, 3, 0)
 
         self.debug_group.setLayout(layout)
         self.controls_layout.addWidget(self.debug_group)
@@ -341,6 +446,7 @@ class MainWindow(QMainWindow):
     def toggle_debug_view(self, checked):
         self.debug_mode = checked
         self.debug_group.setVisible(checked)
+        self.left_debug_container.setVisible(checked)
 
         # REAJUSTE AUTOMÁTICO
         # Si se oculta, forzamos a la ventana a recalcular su tamaño mínimo
@@ -386,8 +492,14 @@ class MainWindow(QMainWindow):
                         self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
                         self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
                         self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
-                        self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)}")
-                        self.lbl_gaze.setText(f"BG Std: {metrics.get('bg_std', 0)}")
+                        self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
+                        self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
+                        self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
+                        
+                        # Mostramos también el área de distancia en debug si existe
+                        if "area" in metrics:
+                             # Reutilizamos lbl_light para mostrar área si no queremos crear más labels
+                             self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Área: {metrics.get('area', 0)}")
                     except:
                         pass
             else:
@@ -395,12 +507,25 @@ class MainWindow(QMainWindow):
                 if self.last_results:
                     status, metrics, is_ready, pts = self.last_results
 
+                    # ACTUALIZACIÓN EN TIEMPO REAL (Gaze Fix)
+                    if self.debug_mode and metrics:
+                        try:
+                            self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
+                            self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
+                            self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
+                            self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
+                            self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
+                            self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
+                            self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
+                        except: pass
+
                     analyzed_img = processed_img.copy()
                     h, w, _ = analyzed_img.shape
 
-                    # 1. GUÍA FIJA (Óvalo Sutil) - IGUAL QUE EN ANALYZER
-                    cv2.ellipse(analyzed_img, (w // 2, int(h * 0.35)),
-                                (int(w * 0.14), int(h * 0.20)), 0, 0, 360, (200, 200, 200), 1, cv2.LINE_AA)
+                    # 1. GUÍA (USAR LA FUNCIÓN DEL ANALYZER, NO ELIPSES DIRECTAS)
+                    color = (76, 175, 80) if is_ready else (200, 200, 200)
+                    thick = 3 if is_ready else 1
+                    self.analyzer.draw_face_guide(analyzed_img, w, h, color, thick)
 
                     # 2. BRACKETS DE ROSTRO (Si hay datos previos)
                     if pts is not None and len(pts) > 0:
@@ -433,6 +558,13 @@ class MainWindow(QMainWindow):
                     status, metrics, is_ready, pts = {}, {}, False, None
 
             self.update_checklist_ui(status)
+
+            # --- 3. DIBUJADO DE OVERLAYS ADICIONALES (COUNTDOWN) ---
+            if self.is_auto_capturing:
+                # countdown_value va de 3 a 1.
+                total_time = 3.0
+                progress = (total_time - (self.countdown_value - 0.5)) / total_time
+                self.analyzer.draw_countdown_ring(analyzed_img, analyzed_img.shape[1], analyzed_img.shape[0], progress)
 
             # --- 3. LÓGICA DE AUTO-CAPTURA Y BOTÓN ---
             # Usamos 'is_ready' que viene del cálculo actual O del caché
@@ -596,6 +728,7 @@ class MainWindow(QMainWindow):
 
         if self.countdown_value <= 0:
             # ¡TIEMPO CUMPLIDO!
+            winsound.Beep(2000, 300) # Beep final más agudo
             self.auto_capture_timer.stop()
             self.is_auto_capturing = False
             self.btn_capture.setText("¡CAPTURANDO!")
@@ -603,6 +736,7 @@ class MainWindow(QMainWindow):
             self.save_photo()  # Tomamos la foto
         else:
             # Actualizamos el número en el botón
+            winsound.Beep(1000, 150) # Beep de aviso
             self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
 
     def handle_capture_click(self):
@@ -612,15 +746,19 @@ class MainWindow(QMainWindow):
             self.save_photo()
 
     def update_preview_display(self):
-        if self.preview_raw_img is None or not self.showing_preview: return
+        if self.preview_raw_img is None or self.preview_mask is None or not self.showing_preview: return
 
         alpha = 1.0 + (self.contrast_value / 100.0)
         beta = self.brightness_value
         adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
 
-        bg_white = np.ones_like(adjusted_face) * 255
-        mask_condition = self.preview_mask > 0
-        final_view = np.where(mask_condition, adjusted_face, bg_white)
+        # Blending suave usando la máscara de feathering
+        # final_view = (Face * Mask) + (White * (1 - Mask))
+        mask_f = self.preview_mask.astype(float)
+        face_f = adjusted_face.astype(float)
+        bg_white_f = (np.ones_like(adjusted_face) * 255).astype(float)
+
+        final_view = (face_f * mask_f + bg_white_f * (1.0 - mask_f)).astype(np.uint8)
 
         rgb_preview = cv2.cvtColor(final_view, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb_preview.shape
@@ -637,9 +775,10 @@ class MainWindow(QMainWindow):
             beta = self.brightness_value
             adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
 
-            bg_white = np.ones_like(adjusted_face) * 255
-            mask_condition = self.preview_mask > 0
-            final_img = np.where(mask_condition, adjusted_face, bg_white)
+            mask_f = self.preview_mask.astype(float)
+            face_f = adjusted_face.astype(float)
+            bg_white_f = (np.ones_like(adjusted_face) * 255).astype(float)
+            final_img = (face_f * mask_f + bg_white_f * (1.0 - mask_f)).astype(np.uint8)
 
             # 2. Guardar
             filename = f"ID_FINAL_{int(time.time())}.jpg"

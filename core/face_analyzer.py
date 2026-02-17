@@ -1,6 +1,7 @@
 import cv2
 import mediapipe as mp
 import numpy as np
+import time
 from scipy.spatial import distance as dist
 
 
@@ -21,15 +22,41 @@ class FaceAnalyzer:
         self.TH_BLUR = 30.0
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
-        self.TH_BG_VARIANCE = 50.0
+        self.TH_MOUTH = 0.30
+        self.TH_BG_STD = 40.0
+        self.TH_AREA_MIN = 0.12
+        self.TH_AREA_MAX = 0.22
 
         self.YAW_LIMIT = 15
         self.PITCH_LIMIT = 15
-        self.ROLL_LIMIT = 15
+        self.ROLL_LIMIT = 12
+
+        # --- CARGA Y CACHÉ DE ASSET DE GUÍA ---
+        self.guide_img = None
+        # Cache para versiones pre-renderizadas (evita cálculos por frame)
+        self._guide_cache = {
+            "last_w": 0, "last_h": 0, 
+            "mask": None,      # Máscara binaria (uint8)
+            "inv_mask": None,  # Máscara invertida (uint8)
+            "tinted_green": None, # Versión pre-coloreada verde
+            "tinted_red": None,   # Versión pre-coloreada roja
+            "tinted_white": None  # Versión original blanca
+        }
+        
+        try:
+            # Buscamos en assets/guide.png
+            import os
+            base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            asset_path = os.path.join(base_path, "assets", "guide.png")
+            if os.path.exists(asset_path):
+                self.guide_img = cv2.imread(asset_path, cv2.IMREAD_UNCHANGED)
+        except Exception as e:
+            print(f"Error cargando guía: {e}")
 
         # Índices
         self.LEFT_EYE = [33, 160, 158, 133, 153, 144]
         self.RIGHT_EYE = [362, 385, 387, 263, 373, 380]
+        self.MOUTH = [61, 291, 13, 14] # Esquinas y labios internos (arriba, abajo)
 
         # Modelo 3D para Postura
         self.POSE_LANDMARKS = [1, 152, 33, 263, 61, 291]
@@ -38,6 +65,19 @@ class FaceAnalyzer:
             (225.0, 170.0, -135.0), (-150.0, -150.0, -125.0), (150.0, -150.0, -125.0)
         ])
 
+    def set_thresholds(self, thresholds: dict):
+        """Actualiza los umbrales dinámicamente desde la UI"""
+        if "blur" in thresholds: self.TH_BLUR = thresholds["blur"]
+        if "ear" in thresholds: self.TH_EAR = thresholds["ear"]
+        if "gaze" in thresholds: self.TH_GAZE = thresholds["gaze"]
+        if "mouth" in thresholds: self.TH_MOUTH = thresholds["mouth"]
+        if "bg" in thresholds: self.TH_BG_STD = thresholds["bg"]
+        if "dist_min" in thresholds: self.TH_AREA_MIN = thresholds["dist_min"]
+        if "dist_max" in thresholds: self.TH_AREA_MAX = thresholds["dist_max"]
+        if "yaw" in thresholds: self.YAW_LIMIT = thresholds["yaw"]
+        if "pitch" in thresholds: self.PITCH_LIMIT = thresholds["pitch"]
+        if "roll" in thresholds: self.ROLL_LIMIT = thresholds["roll"]
+
     def process(self, image):
         if image is None: return None, {}, {}, False, None
         h, w, _ = image.shape
@@ -45,10 +85,10 @@ class FaceAnalyzer:
 
         status = {
             "face_detected": False, "centered": False, "distance": False,
-            "pose": False, "gaze": False, "eyes": False, "lighting": False, "sharpness": False,
-            "background_ok": False
+            "pose": False, "gaze": False, "eyes": False, "mouth": False,
+            "lighting": False, "lighting_uniform": False, "sharpness": False, "background_ok": False
         }
-        metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "gaze": 0}
+        metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "lighting_dev": 0, "gaze": 0, "mouth": 0}
 
         # NOTA: He borrado la elipse amarilla que estaba aquí al principio.
 
@@ -59,8 +99,7 @@ class FaceAnalyzer:
 
             if not lms_list:
                 # Si no hay cara, al menos dibujamos la guía fija sutil
-                cv2.ellipse(img_out, (w // 2, int(h * 0.35)), (int(w * 0.14), int(h * 0.20)),
-                            0, 0, 360, (100, 100, 100), 1, cv2.LINE_AA)
+                self.draw_face_guide(img_out, w, h, (100, 100, 100), 1)
                 return img_out, status, metrics, False, None
 
             lms = lms_list[0].landmark
@@ -80,7 +119,8 @@ class FaceAnalyzer:
 
             # 2. Distancia
             area = ((x2 - x1) * (y2 - y1)) / (w * h)
-            if 0.12 < area < 0.22:
+            metrics["area"] = round(area, 3)
+            if self.TH_AREA_MIN < area < self.TH_AREA_MAX:
                 status["distance"] = True
 
             # 3. Postura y Ojos
@@ -99,6 +139,11 @@ class FaceAnalyzer:
                     status["gaze"] = True
                     metrics["gaze"] = 0
 
+            # 3.5 Boca Cerrada (Nuevo)
+            m_ratio = self.mouth_ratio(pts[self.MOUTH])
+            metrics["mouth"] = round(m_ratio, 3)
+            if m_ratio < self.TH_MOUTH: status["mouth"] = True
+
             # 4. Calidad ROI y Fondo
             roi = image[y1:y2, x1:x2]
             if roi.size > 0:
@@ -110,6 +155,18 @@ class FaceAnalyzer:
                 metrics["blur"] = int(blur)
                 if blur > self.TH_BLUR: status["sharpness"] = True
 
+                # Validación de Iluminación Uniforme (Sombras)
+                mid_x = (x1 + x2) // 2
+                left_side = gray_roi[:, :(mid_x - x1)]
+                right_side = gray_roi[:, (mid_x - x1):]
+                if left_side.size > 0 and right_side.size > 0:
+                    l_bright = np.mean(left_side)
+                    r_bright = np.mean(right_side)
+                    dev = float(abs(l_bright - r_bright))
+                    metrics["lighting_dev"] = int(dev)
+                    if dev < 35.0: # Umbral de desviación (sombras duras)
+                        status["lighting_uniform"] = True
+
                 # Validación de fondo simple
                 bg_sample_l = image[10:50, 10:50]
                 bg_sample_r = image[10:50, w - 50:w - 10]
@@ -117,21 +174,26 @@ class FaceAnalyzer:
                 std_r = np.std(bg_sample_r)
                 avg_std = (std_l + std_r) / 2
                 metrics["bg_std"] = int(avg_std)
-                if avg_std < 40: status["background_ok"] = True
+                if avg_std < self.TH_BG_STD: status["background_ok"] = True
 
             is_ready = all(status.values())
 
             # --- DIBUJADO PROFESIONAL (NUEVO ESTILO) ---
 
-            # A. GUÍA FIJA (Óvalo Sutil Gris/Blanco)
-            # Dibuja la zona ideal con una línea suave (Anti-Aliased)
-            cv2.ellipse(img_out, (w // 2, int(h * 0.35)), (int(w * 0.14), int(h * 0.20)),
-                        0, 0, 360, (200, 200, 200), 1, cv2.LINE_AA)
+            # A. GUÍA DINÁMICA (UNA ÚNICA LLAMADA)
+            overlay_color = (76, 175, 80) if is_ready else (200, 200, 200)
+            overlay_thick = 3 if is_ready else 1
+            
+            self.draw_face_guide(img_out, w, h, overlay_color, overlay_thick)
 
-            # B. INDICADOR DE ROSTRO (Solo Esquinas / Brackets)
-            color = (0, 255, 0) if is_ready else (0, 0, 255) # Verde o Rojo
+            # B. INDICADOR DE ROSTRO (Brackets Animados)
+            color = (76, 175, 80) if is_ready else (0, 0, 255) # Verde o Rojo
             thickness = 2
             line_len = 30 # Largo de la "L" de la esquina
+            
+            # Añadimos un pequeño offset si no está listo para "buscar" el rostro
+            off = 0 if is_ready else int(np.sin(time.time() * 10) * 3)
+            x1, y1, x2, y2 = x1-off, y1-off, x2+off, y2+off
 
             # Esquina Superior Izquierda
             cv2.line(img_out, (x1, y1), (x1 + line_len, y1), color, thickness)
@@ -220,6 +282,134 @@ class FaceAnalyzer:
     def ear(self, pts):
         return (dist.euclidean(pts[1], pts[5]) + dist.euclidean(pts[2], pts[4])) / (
                     2.0 * dist.euclidean(pts[0], pts[3]))
+
+    def mouth_ratio(self, pts):
+        # Distancia entre labios internos vs ancho de boca
+        d_v = dist.euclidean(pts[2], pts[3])
+        d_h = dist.euclidean(pts[0], pts[1])
+        return d_v / (d_h + 1e-6)
+
+    def draw_face_guide(self, img, w, h, color, thickness):
+        """Dibuja una guía estilo HUD o asset pre-renderizado (Ultra Optimizado)."""
+        cx, cy = w // 2, int(h * 0.35)
+        base = min(w, h)
+        rx, ry = int(base * 0.18), int(base * 0.18 * 1.4)
+        
+        guide = self.guide_img
+        if guide is not None:
+            try:
+                # 1. CÁLCULO DE DIMENSIONES (Solo para verificar si cache es válido)
+                gh_raw, gw_raw = guide.shape[:2]
+                asset_aspect = gw_raw / gh_raw
+                render_h = int(h * 0.85)
+                render_w = int(render_h * asset_aspect)
+                if render_w > w * 0.9:
+                    render_w = int(w * 0.9)
+                    render_h = int(render_w / asset_aspect)
+
+                # 2. RE-VALIDAR CACHÉ (Solo si cambia el tamaño del viewport)
+                cache = self._guide_cache
+                if cache["last_w"] != render_w or cache["last_h"] != render_h:
+                    resized = cv2.resize(guide, (render_w, render_h), interpolation=cv2.INTER_AREA)
+                    if resized.shape[2] == 4:
+                        # Extraer alpha y crear máscara binaria
+                        _, _, _, a = cv2.split(resized)
+                        _, mask_bin = cv2.threshold(a, 10, 255, cv2.THRESH_BINARY)
+                        
+                        # Pre-renderizar versiones de colores
+                        # Esto se hace solo UNA vez cuando cambia el tamaño de la ventana
+                        bg_black = np.zeros((render_h, render_w, 3), dtype=np.uint8)
+                        
+                        # Generamos las versiones coloreadas
+                        cache["tinted_green"] = cv2.bitwise_and(np.full_like(bg_black, (76, 175, 80)), np.full_like(bg_black, (255,255,255)), mask=mask_bin)
+                        cache["tinted_red"] = cv2.bitwise_and(np.full_like(bg_black, (50, 50, 200)), np.full_like(bg_black, (255,255,255)), mask=mask_bin)
+                        cache["tinted_white"] = cv2.bitwise_and(resized[:,:,:3], resized[:,:,:3], mask=mask_bin)
+                        
+                        cache["mask"] = mask_bin
+                        cache["inv_mask"] = cv2.bitwise_not(mask_bin)
+                    else:
+                        cache["tinted_white"] = resized
+                        cache["mask"] = None
+                    
+                    cache["last_w"], cache["last_h"] = render_w, render_h
+
+                # 3. DETERMINAR COLOR (Selección de buffer pre-renderizado)
+                # color es (B, G, R). Buscamos coincidencias con verde/rojo comunes
+                if color[1] > color[2]: # Predomina Verde
+                    asset_to_draw = cache["tinted_green"]
+                elif color[2] > color[1]: # Predomina Rojo
+                    asset_to_draw = cache["tinted_red"]
+                else:
+                    asset_to_draw = cache["tinted_white"]
+
+                # 4. POSICIONAMIENTO Y DIBUJADO (Bitwise - Muy Rápido)
+                head_ratio = 0.35
+                y1, x1 = cy - int(render_h * head_ratio), cx - render_w // 2
+                y1_s, y2_s = max(0, y1), min(h, y1 + render_h)
+                x1_s, x2_s = max(0, x1), min(w, x1 + render_w)
+                
+                if y2_s > y1_s and x2_s > x1_s:
+                    ay1, ax1 = y1_s - y1, x1_s - x1
+                    ay2, ax2 = ay1 + (y2_s - y1_s), ax1 + (x2_s - x1_s)
+                    
+                    roi = img[y1_s:y2_s, x1_s:x2_s]
+                    if cache["mask"] is not None:
+                        m_inv = cache["inv_mask"][ay1:ay2, ax1:ax2]
+                        a_roi = asset_to_draw[ay1:ay2, ax1:ax2]
+                        
+                        # Operación Bitwise: Limpia fondo y suma asset
+                        # background = (roi & ~mask) + asset
+                        roi_bg = cv2.bitwise_and(roi, roi, mask=m_inv)
+                        img[y1_s:y2_s, x1_s:x2_s] = cv2.add(roi_bg, a_roi)
+                    else:
+                        cv2.addWeighted(roi, 0.5, asset_to_draw[ay1:ay2, ax1:ax2], 0.5, 0, dst=roi)
+                    return
+            except Exception as e:
+                print(f"Error renderizando guía: {e}")
+
+        # 5. FALLBACK: BRACKETS HUD
+        # Reemplazamos las elipses por esquinas estilizadas "HUD"
+        sc_len = int(base * 0.04) # Longitud de los brackets
+        
+        # --- ESQUINAS SUPERIORES (Frente) ---
+        # Izquierda
+        cv2.line(img, (cx - rx, cy - ry), (cx - rx + sc_len, cy - ry), color, thickness + 1)
+        cv2.line(img, (cx - rx, cy - ry), (cx - rx, cy - ry + sc_len), color, thickness + 1)
+        # Derecha
+        cv2.line(img, (cx + rx, cy - ry), (cx + rx - sc_len, cy - ry), color, thickness + 1)
+        cv2.line(img, (cx + rx, cy - ry), (cx + rx, cy - ry + sc_len), color, thickness + 1)
+
+        # --- ESQUINAS INFERIORES (Mandíbula) ---
+        # Izquierda
+        cv2.line(img, (cx - rx, cy + ry), (cx - rx + sc_len, cy + ry), color, thickness + 1)
+        cv2.line(img, (cx - rx, cy + ry), (cx - rx, cy + ry - sc_len), color, thickness + 1)
+        # Derecha
+        cv2.line(img, (cx + rx, cy + ry), (cx + rx - sc_len, cy + ry), color, thickness + 1)
+        cv2.line(img, (cx + rx, cy + ry), (cx + rx, cy + ry - sc_len), color, thickness + 1)
+
+        # 2. GUIA DE HOMBROS (Líneas horizontales sutiles)
+        sh_y = int(cy + ry * 1.5)
+        sh_x_ext = int(rx * 1.8)
+        cv2.line(img, (cx - sh_x_ext, sh_y), (cx - rx, sh_y), color, 1, cv2.LINE_AA)
+        cv2.line(img, (cx + rx, sh_y), (cx + sh_x_ext, sh_y), color, 1, cv2.LINE_AA)
+
+        # 3. MARCAS LATERALES (Estilo HUD técnico)
+        dash_len = 5
+        cv2.line(img, (cx - rx - 10, cy), (cx - rx, cy), color, 1)
+        cv2.line(img, (cx + rx, cy), (cx + rx + 10, cy), color, 1)
+
+    def draw_countdown_ring(self, img, w, h, progress):
+        """Anillo de progreso circular."""
+        cx, cy = w // 2, int(h * 0.35)
+        base = min(w, h)
+        r = int(base * 0.22) # Un poco más grande que el rostro
+        
+        # Fondo del anillo (gris sutil)
+        cv2.circle(img, (cx, cy), r, (50, 50, 50), 4, cv2.LINE_AA)
+        
+        # Círculo de progreso (verde brillante)
+        angle = int(360 * progress)
+        cv2.ellipse(img, (cx, cy), (r, r), -90, 0, angle, (76, 175, 80), 6, cv2.LINE_AA)
 
     def check_gaze(self, lms):
         def get_off(iris, l, r):

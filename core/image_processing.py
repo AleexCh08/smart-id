@@ -16,13 +16,28 @@ class ImageProcessor:
             results = self.segmenter.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
             mask = results.segmentation_mask
 
-            # Refinar máscara
-            mask = cv2.GaussianBlur(mask, (9, 9), 0)
-            _, mask_thresh = cv2.threshold(mask, 0.5, 1, cv2.THRESH_BINARY)
-            kernel = np.ones((5, 5), np.uint8)
-            mask_thresh = cv2.morphologyEx(mask_thresh, cv2.MORPH_OPEN, kernel)
-            mask_3ch = np.stack((mask_thresh,) * 3, axis=-1) * 255
-            mask_3ch = mask_3ch.astype(np.uint8)
+            # Refinar máscara (Suavizado Profesional V2 - Anti-Ruido)
+            # 1. Filtro de Mediana para eliminar ruido de sal y pimienta inicial
+            mask_u8 = (mask * 255).astype(np.uint8)
+            mask_u8 = cv2.medianBlur(mask_u8, 7)
+            
+            # 2. Desenfoque inicial para suavizar transiciones
+            mask_f = mask_u8.astype(float) / 255.0
+            mask_f = cv2.GaussianBlur(mask_f, (15, 15), 0)
+            
+            # 3. Umbralización progresiva (más estricta para reducir falso fondo)
+            _, mask_thresh = cv2.threshold(mask_f, 0.55, 1, cv2.THRESH_BINARY)
+            
+            # 4. Operaciones morfológicas robustas
+            kernel = np.ones((9, 9), np.uint8)
+            mask_thresh = cv2.morphologyEx(mask_thresh, cv2.MORPH_OPEN, kernel) # Elimina motas pequeñas
+            mask_thresh = cv2.dilate(mask_thresh, kernel, iterations=1)         # Expande un poco para no cortar orejas/pelo
+            mask_thresh = cv2.erode(mask_thresh, kernel, iterations=1)          # Vuelve a su tamaño (Cierre manual)
+
+            # 5. Feathering Progresivo (Bordes suaves)
+            feathered_mask = cv2.GaussianBlur(mask_thresh, (15, 15), 0)
+            
+            mask_3ch = np.stack((feathered_mask,) * 3, axis=-1)
 
             # 2. Recortar (Ahora dentro del try para evitar crashes)
             raw_crop = self.crop_centered_id(image, face_pts, pad_value=[0, 0, 0])
