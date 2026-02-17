@@ -18,6 +18,24 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Sistema de Captura ID - SmartID")
         self.setWindowIcon(QIcon("assets/logo.png"))
         self.resize(1280, 720)
+        self.setStyleSheet("""
+            QMainWindow { background-color: #1e1e1e; }
+            QLabel { color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
+
+            QGroupBox {
+                border: 1px solid #3e3e42;
+                border-radius: 6px;
+                margin-top: 20px; /* Espacio para el título */
+                font-weight: bold;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                subcontrol-position: top center; /* <--- ESTO LO CENTRA */
+                padding: 0 10px;
+                color: white; /* <--- ESTO LO PONE BLANCO */
+                background-color: #1e1e1e; /* Fondo oscuro para que se lea bien */
+            }
+        """)
 
         self.analyzer = FaceAnalyzer()
         self.image_processor = ImageProcessor()
@@ -55,68 +73,97 @@ class MainWindow(QMainWindow):
     def init_ui(self):
         self.central_widget = QWidget()
         self.setCentralWidget(self.central_widget)
+
+        # Usamos un layout principal con márgenes 0 para llenar toda la ventana
         self.main_layout = QHBoxLayout(self.central_widget)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(0)
 
-        # 1. VISOR DE VIDEO (IZQUIERDA)
-        self.image_label = QLabel("Iniciando Cámara...")
+        # --- 1. ÁREA DE VISOR (IZQUIERDA) ---
+        # Un contenedor negro puro para el video
+        self.video_container = QWidget()
+        self.video_container.setStyleSheet("background-color: #000000;")
+        video_layout = QVBoxLayout(self.video_container)
+        video_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.image_label = QLabel("Esperando cámara...")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image_label.setStyleSheet("background-color: #222; border: 2px solid #555;")
+        # Quitamos bordes feos, dejamos solo la imagen limpia
+        self.image_label.setStyleSheet("color: #666; font-size: 16px;")
         self.image_label.setFixedSize(800, 600)
-        self.main_layout.addWidget(self.image_label)
+        video_layout.addWidget(self.image_label)
 
-        # 2. PANEL DERECHO (CONTROLES)
-        self.controls_layout = QVBoxLayout()
+        self.main_layout.addWidget(self.video_container, stretch=3)  # El video ocupa más espacio (75%)
+
+        # --- 2. BARRA LATERAL (DERECHA) ---
+        self.sidebar_container = QWidget()
+        # Un gris un poco más claro que el fondo para diferenciarlo
+        self.sidebar_container.setStyleSheet("background-color: #1e1e1e; border-left: 1px solid #333;")
+        self.controls_layout = QVBoxLayout(self.sidebar_container)
+        self.controls_layout.setContentsMargins(20, 20, 20, 20)
+        self.controls_layout.setSpacing(15)
         self.controls_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.main_layout.addLayout(self.controls_layout)
 
-        # BOTÓN DE CÁMARA
+        self.main_layout.addWidget(self.sidebar_container, stretch=1)
+
+        # --- CONTROLES DENTRO DE LA BARRA LATERAL ---
+        # Botón Principal (Cámara)
         self.btn_camera_toggle = QPushButton("INICIAR CÁMARA")
-        self.btn_camera_toggle.setMinimumHeight(45)
+        self.btn_camera_toggle.setMinimumHeight(50)
         self.btn_camera_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Estilo moderno y plano
         self.btn_camera_toggle.setStyleSheet("""
-                    QPushButton {
-                        background-color: #28a745; 
-                        color: white; 
-                        font-weight: bold; 
-                        font-size: 14px; 
-                        border-radius: 5px;
-                    }
-                    QPushButton:hover { background-color: #218838; }
-                """)
+            QPushButton {
+                background-color: #007acc; 
+                color: white; 
+                font-weight: bold; 
+                font-size: 14px; 
+                border-radius: 6px;
+                border: none;
+            }
+            QPushButton:hover { background-color: #0062a3; }
+            QPushButton:pressed { background-color: #005a96; }
+        """)
         self.btn_camera_toggle.clicked.connect(self.toggle_camera)
         self.controls_layout.addWidget(self.btn_camera_toggle)
 
-        # --- SECCIONES DEL PANEL ---
+        # Secciones
         self.setup_image_controls()
         self.setup_checklist_controls()
 
-        # Checkbox de Aceleración ---
+        # Espaciador para empujar opciones avanzadas al fondo
+        self.controls_layout.addStretch()
+
         self.setup_advanced_controls()
-        self.setup_debug_panel()  # <--- Nuevo panel de debug
+        self.setup_debug_panel()
 
     def setup_image_controls(self):
-        group = QGroupBox("1. Ajustes de Imagen")
+        group = QGroupBox("AJUSTES DE IMAGEN")  # Título en mayúsculas estilo técnico
         layout = QGridLayout()
+        layout.setVerticalSpacing(15)
 
         # --- BRILLO ---
-        self.lbl_brightness_txt = QLabel("Brillo:")
-        self.lbl_brightness_val = QLabel("0")  # Indicador numérico
-        self.lbl_brightness_val.setStyleSheet("color: #00aaff; font-weight: bold;")
+        self.lbl_brightness_txt = QLabel("Brillo")
+        self.lbl_brightness_txt.setStyleSheet("color: #aaaaaa; font-size: 12px;")
+
+        self.lbl_brightness_val = QLabel("0")
+        self.lbl_brightness_val.setStyleSheet("color: #fff; font-weight: bold;")
 
         self.slider_brightness = QSlider(Qt.Orientation.Horizontal)
         self.slider_brightness.setRange(-100, 100)
         self.slider_brightness.setValue(0)
-        # Conectamos a una función dedicada, no a una lambda, para poder actualizar el texto
         self.slider_brightness.valueChanged.connect(self.update_brightness)
 
         layout.addWidget(self.lbl_brightness_txt, 0, 0)
         layout.addWidget(self.lbl_brightness_val, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
-        layout.addWidget(self.slider_brightness, 1, 0, 1, 2)  # Ocupa 2 columnas
+        layout.addWidget(self.slider_brightness, 1, 0, 1, 2)
 
         # --- CONTRASTE ---
-        self.lbl_contrast_txt = QLabel("Contraste:")
-        self.lbl_contrast_val = QLabel("0")  # Indicador numérico
-        self.lbl_contrast_val.setStyleSheet("color: #00aaff; font-weight: bold;")
+        self.lbl_contrast_txt = QLabel("Contraste")
+        self.lbl_contrast_txt.setStyleSheet("color: #aaaaaa; font-size: 12px;")
+
+        self.lbl_contrast_val = QLabel("0")
+        self.lbl_contrast_val.setStyleSheet("color: #fff; font-weight: bold;")
 
         self.slider_contrast = QSlider(Qt.Orientation.Horizontal)
         self.slider_contrast.setRange(-100, 100)
@@ -128,18 +175,23 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.slider_contrast, 3, 0, 1, 2)
 
         # --- BOTÓN DE REINICIO ---
-        self.btn_reset_img = QPushButton("↺ Reiniciar Valores")
+        self.btn_reset_img = QPushButton("Restaurar")
         self.btn_reset_img.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_reset_img.setStyleSheet("background-color: #555; color: white; font-size: 11px; padding: 4px;")
-        self.btn_reset_img.setFixedWidth(120)
+        # Botón sutil (outline style)
+        self.btn_reset_img.setStyleSheet("""
+            QPushButton {
+                background-color: transparent; 
+                border: 1px solid #555; 
+                color: #aaa; 
+                border-radius: 4px;
+                padding: 5px;
+                font-size: 11px;
+            }
+            QPushButton:hover { border-color: #888; color: #fff; }
+        """)
+        self.btn_reset_img.setFixedWidth(100)
         self.btn_reset_img.clicked.connect(self.reset_image_controls)
         layout.addWidget(self.btn_reset_img, 4, 0, 1, 2, Qt.AlignmentFlag.AlignCenter)
-
-        # --- DEBUG (Lo mantenemos al final) ---
-        self.chk_debug = QCheckBox("Modo Depuración / Calibración")
-        self.chk_debug.setStyleSheet("color: orange; font-weight: bold; margin-top: 10px;")
-        self.chk_debug.toggled.connect(self.toggle_debug_view)
-        layout.addWidget(self.chk_debug, 5, 0, 1, 2)
 
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
@@ -161,10 +213,12 @@ class MainWindow(QMainWindow):
         self.slider_contrast.setValue(0)
 
     def setup_checklist_controls(self):
-        group = QGroupBox("2. Validación Automática")
+        group = QGroupBox("VALIDACIÓN DE CALIDAD")
         layout = QVBoxLayout()
-        style_base = "font-size: 13px; padding: 4px; border-bottom: 1px solid #ddd;"
+        layout.setSpacing(5)
 
+        # Estilo base para los items de la lista
+        # Quitamos bordes inferiores para un look más limpio, usamos iconos y colores
         self.checks_config = {
             "face_detected": "Rostro Detectado",
             "centered": "Rostro Centrado",
@@ -172,49 +226,53 @@ class MainWindow(QMainWindow):
             "pose": "Postura Correcta",
             "gaze": "Mirada al Frente",
             "eyes": "Ojos Abiertos",
-            "lighting": "Iluminación Correcta",
-            "sharpness": "Enfoque / Nitidez",
-            "background_ok": "Fondo Adecuado"
+            "lighting": "Iluminación",
+            "sharpness": "Enfoque",
+            "background_ok": "Fondo Uniforme"
         }
 
         for key, text in self.checks_config.items():
-            lbl = QLabel(f"❌ {text}")
-            lbl.setStyleSheet(f"color: #ff5555; {style_base}")
+            # Inicialmente gris (neutro)
+            lbl = QLabel(f"⚪  {text}")
+            lbl.setStyleSheet("color: #666; font-size: 13px; padding: 2px;")
             layout.addWidget(lbl)
             self.check_labels[key] = lbl
 
+        layout.addSpacing(10)
+
+        # --- BOTONES DE ACCIÓN ---
         self.buttons_layout = QHBoxLayout()
-        self.buttons_layout.setSpacing(10)  # Espacio entre botones
+        self.buttons_layout.setSpacing(10)
 
-        # Estilo base común para mantener coherencia
-        base_style = """
-                    QPushButton { font-weight: bold; font-size: 14px; border-radius: 5px; padding: 10px; }
-                    QPushButton:disabled { background-color: #444; color: gray; }
-                """
-
-        # BOTÓN 1: Capturar / Descartar
+        # Botón Capturar
         self.btn_capture = QPushButton("CAPTURAR ID")
-        self.btn_capture.setMinimumHeight(50)
+        self.btn_capture.setMinimumHeight(45)
         self.btn_capture.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Hacemos que se expanda horizontalmente
         self.btn_capture.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.btn_capture.setStyleSheet(base_style + "QPushButton { background-color: #444; color: gray; }")
         self.btn_capture.setEnabled(False)
         self.btn_capture.clicked.connect(self.handle_capture_click)
+        # Estilo del botón capturar (Deshabilitado por defecto)
+        self.btn_capture.setStyleSheet("""
+            QPushButton { background-color: #333; color: #555; border-radius: 6px; font-weight: bold; border: none;}
+            QPushButton:enabled { background-color: #28a745; color: white; }
+            QPushButton:enabled:hover { background-color: #218838; }
+        """)
         self.buttons_layout.addWidget(self.btn_capture)
 
-        # BOTÓN 2: Guardar Foto
-        self.btn_save_final = QPushButton("💾 GUARDAR FOTO")
-        self.btn_save_final.setMinimumHeight(50)
+        # Botón Guardar
+        self.btn_save_final = QPushButton("💾 GUARDAR")
+        self.btn_save_final.setMinimumHeight(45)
         self.btn_save_final.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save_final.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.btn_save_final.setStyleSheet(base_style + "QPushButton { background-color: #28a745; color: white; }")
+        self.btn_save_final.setStyleSheet("""
+            QPushButton { background-color: #28a745; color: white; border-radius: 6px; font-weight: bold; border: none; }
+            QPushButton:hover { background-color: #218838; }
+        """)
         self.btn_save_final.clicked.connect(self.final_save_action)
         self.btn_save_final.setVisible(False)
         self.buttons_layout.addWidget(self.btn_save_final)
 
         layout.addLayout(self.buttons_layout)
-
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
 
@@ -252,13 +310,13 @@ class MainWindow(QMainWindow):
             self.btn_camera_toggle.setText("DETENER CÁMARA")
             self.btn_camera_toggle.setStyleSheet("""
                 QPushButton {
-                    background-color: #dc3545; 
+                    background-color: #d32f2f; 
                     color: white; 
                     font-weight: bold; 
                     font-size: 14px; 
-                    border-radius: 5px;
+                    border-radius: 6px;
                 }
-                QPushButton:hover { background-color: #c82333; }
+                QPushButton:hover { background-color: #b71c1c; }
             """)
         else:
             self.thread.stop()
@@ -268,13 +326,13 @@ class MainWindow(QMainWindow):
             self.btn_camera_toggle.setText("INICIAR CÁMARA")
             self.btn_camera_toggle.setStyleSheet("""
                 QPushButton {
-                    background-color: #28a745; 
+                    background-color: #007acc; 
                     color: white; 
                     font-weight: bold; 
                     font-size: 14px; 
-                    border-radius: 5px;
+                    border-radius: 6px;
                 }
-                QPushButton:hover { background-color: #218838; }
+                QPushButton:hover { background-color: #0062a3; }
             """)
 
     def toggle_debug_view(self, checked):
@@ -382,12 +440,13 @@ class MainWindow(QMainWindow):
         for key, label in self.check_labels.items():
             text = self.checks_config[key]
             if status.get(key, False):
-                label.setText(f"✅ {text}")
-                label.setStyleSheet(
-                    "color: #4caf50; font-weight: bold; font-size: 13px; padding: 4px; border-bottom: 1px solid #ddd;")
+                # Éxito: Icono verde brillante, texto blanco
+                label.setText(f"✓  {text}")
+                label.setStyleSheet("color: #4caf50; font-weight: bold; font-size: 13px; padding: 2px;")
             else:
-                label.setText(f"❌ {text}")
-                label.setStyleSheet("color: #f44336; font-size: 13px; padding: 4px; border-bottom: 1px solid #ddd;")
+                # Fallo: Icono rojo suave, texto gris claro (no rojo chillón para no estresar)
+                label.setText(f"✕  {text}")
+                label.setStyleSheet("color: #d32f2f; font-size: 13px; padding: 2px;")
 
     def save_photo(self):
         if self.current_processed_frame is None: return
@@ -444,16 +503,34 @@ class MainWindow(QMainWindow):
         self.analyzer = FaceAnalyzer(use_gpu_mode=checked)
 
     def setup_advanced_controls(self):
-        group = QGroupBox("3. Avanzado")
+        group = QGroupBox("OPCIONES AVANZADAS")
         layout = QVBoxLayout()
+        layout.setSpacing(10)
+        layout.setContentsMargins(15, 20, 15, 15)
 
-        # --- Checkbox de Aceleración ---
-        # Lo movimos aquí desde init_ui
-        self.chk_gpu = QCheckBox("Modo Alto Rendimiento (Sim. GPU)")
-        self.chk_gpu.setStyleSheet("color: cyan; font-weight: bold;")
-        self.chk_gpu.setToolTip("Activa detección de iris y validación en todos los cuadros (Más lento en CPU antigua)")
+        # 1. Checkbox de GPU (Alto Rendimiento)
+        self.chk_gpu = QCheckBox("Modo Alto Rendimiento (GPU)")
+        self.chk_gpu.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Estilo cian suave para diferenciar
+        self.chk_gpu.setStyleSheet("""
+            QCheckBox { color: #4dc4ff; font-weight: bold; }
+            QCheckBox::indicator:checked { background-color: #4dc4ff; border-color: #4dc4ff; }
+        """)
+        self.chk_gpu.setToolTip("Activa detección de iris y validación frame a frame.")
         self.chk_gpu.toggled.connect(self.toggle_performance_mode)
         layout.addWidget(self.chk_gpu)
+
+        # 2. Checkbox de Debug (Recuperado)
+        self.chk_debug = QCheckBox("Modo Depuración / Calibración")
+        self.chk_debug.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Estilo naranja suave
+        self.chk_debug.setStyleSheet("""
+            QCheckBox { color: #ffb74d; font-weight: bold; }
+            QCheckBox::indicator:checked { background-color: #ffb74d; border-color: #ffb74d; }
+        """)
+        self.chk_debug.setToolTip("Muestra datos numéricos de yaw, pitch, luz, etc.")
+        self.chk_debug.toggled.connect(self.toggle_debug_view)
+        layout.addWidget(self.chk_debug)
 
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
