@@ -338,6 +338,11 @@ class MainWindow(QMainWindow):
         self.debug_mode = checked
         self.debug_group.setVisible(checked)
 
+        # REAJUSTE AUTOMÁTICO
+        # Si se oculta, forzamos a la ventana a recalcular su tamaño mínimo
+        if not checked:
+            QTimer.singleShot(50, lambda: self.resize(self.width(), 0))
+
     def update_image(self, cv_img):
         if self.showing_preview: # SI ESTAMOS EN PREVIEW, NO HACEMOS NADA
             return
@@ -386,19 +391,36 @@ class MainWindow(QMainWindow):
 
                     analyzed_img = processed_img.copy()
                     h, w, _ = analyzed_img.shape
-                    cv2.ellipse(analyzed_img, (w // 2, int(h * 0.35)),
-                                (int(w * 0.14), int(h * 0.20)), 0, 0, 360, (255, 255, 0), 1)
 
+                    # 1. GUÍA FIJA (Óvalo Sutil) - IGUAL QUE EN ANALYZER
+                    cv2.ellipse(analyzed_img, (w // 2, int(h * 0.35)),
+                                (int(w * 0.14), int(h * 0.20)), 0, 0, 360, (200, 200, 200), 1, cv2.LINE_AA)
+
+                    # 2. BRACKETS DE ROSTRO (Si hay datos previos)
                     if pts is not None and len(pts) > 0:
                         import numpy as np
                         x1, y1 = np.min(pts, axis=0)
                         x2, y2 = np.max(pts, axis=0)
-
                         x1, y1 = max(0, x1), max(0, y1)
                         x2, y2 = min(w, x2), min(h, y2)
 
                         color = (0, 255, 0) if is_ready else (0, 0, 255)
-                        cv2.rectangle(analyzed_img, (x1, y1), (x2, y2), color, 2)
+                        thickness = 2
+                        line_len = 25
+
+                        # Dibujar las 4 esquinas
+                        # Sup. Izq
+                        cv2.line(analyzed_img, (x1, y1), (x1 + line_len, y1), color, thickness)
+                        cv2.line(analyzed_img, (x1, y1), (x1, y1 + line_len), color, thickness)
+                        # Sup. Der
+                        cv2.line(analyzed_img, (x2, y1), (x2 - line_len, y1), color, thickness)
+                        cv2.line(analyzed_img, (x2, y1), (x2, y1 + line_len), color, thickness)
+                        # Inf. Izq
+                        cv2.line(analyzed_img, (x1, y2), (x1 + line_len, y2), color, thickness)
+                        cv2.line(analyzed_img, (x1, y2), (x1, y2 - line_len), color, thickness)
+                        # Inf. Der
+                        cv2.line(analyzed_img, (x2, y2), (x2 - line_len, y2), color, thickness)
+                        cv2.line(analyzed_img, (x2, y2), (x2, y2 - line_len), color, thickness)
 
                 else:
                     analyzed_img = processed_img

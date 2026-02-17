@@ -46,12 +46,11 @@ class FaceAnalyzer:
         status = {
             "face_detected": False, "centered": False, "distance": False,
             "pose": False, "gaze": False, "eyes": False, "lighting": False, "sharpness": False,
-            "background_ok": False  # NUEVA VALIDACIÓN
+            "background_ok": False
         }
         metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "gaze": 0}
 
-        # Dibujar guía de encuadre (Tercio superior para cabeza)
-        cv2.ellipse(img_out, (w // 2, int(h * 0.35)), (int(w * 0.14), int(h * 0.20)), 0, 0, 360, (255, 255, 0), 1)
+        # NOTA: He borrado la elipse amarilla que estaba aquí al principio.
 
         try:
             rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -59,6 +58,9 @@ class FaceAnalyzer:
             lms_list = getattr(res, 'multi_face_landmarks', None)
 
             if not lms_list:
+                # Si no hay cara, al menos dibujamos la guía fija sutil
+                cv2.ellipse(img_out, (w // 2, int(h * 0.35)), (int(w * 0.14), int(h * 0.20)),
+                            0, 0, 360, (100, 100, 100), 1, cv2.LINE_AA)
                 return img_out, status, metrics, False, None
 
             lms = lms_list[0].landmark
@@ -71,14 +73,14 @@ class FaceAnalyzer:
             x1, y1 = np.clip(np.min(pts, axis=0), 0, [w, h])
             x2, y2 = np.clip(np.max(pts, axis=0), 0, [w, h])
 
-            # 1. Centrado estricto
+            # 1. Centrado
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
             if abs(cx - w // 2) < w * 0.06 and abs(cy - h * 0.35) < h * 0.08:
                 status["centered"] = True
 
-            # 2. Distancia (Área del rostro)
+            # 2. Distancia
             area = ((x2 - x1) * (y2 - y1)) / (w * h)
-            if 0.12 < area < 0.22:  # Rango ideal para que quepan hombros
+            if 0.12 < area < 0.22:
                 status["distance"] = True
 
             # 3. Postura y Ojos
@@ -89,7 +91,7 @@ class FaceAnalyzer:
             l_ear, r_ear = self.ear(pts[self.LEFT_EYE]), self.ear(pts[self.RIGHT_EYE])
             if (l_ear + r_ear) / 2 > self.TH_EAR:
                 status["eyes"] = True
-                if self.refine_iris:
+                if self.refine_iris and len(lms) > 470: # Protección extra
                     g_ok, g_off = self.check_gaze(lms)
                     status["gaze"] = g_ok
                     metrics["gaze"] = g_off
@@ -97,7 +99,7 @@ class FaceAnalyzer:
                     status["gaze"] = True
                     metrics["gaze"] = 0
 
-            # 4. Calidad ROI y FONDO
+            # 4. Calidad ROI y Fondo
             roi = image[y1:y2, x1:x2]
             if roi.size > 0:
                 gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
@@ -108,29 +110,45 @@ class FaceAnalyzer:
                 metrics["blur"] = int(blur)
                 if blur > self.TH_BLUR: status["sharpness"] = True
 
-                # --- VALIDACIÓN DE FONDO ---
-                # Tomamos muestras pequeñas en las esquinas superiores
-                # [y_inicio:y_fin, x_inicio:x_fin]
+                # Validación de fondo simple
                 bg_sample_l = image[10:50, 10:50]
                 bg_sample_r = image[10:50, w - 50:w - 10]
-
-                # Calculamos la desviación estándar de los colores
-                # Si el fondo es liso, los píxeles son muy parecidos entre sí
                 std_l = np.std(bg_sample_l)
                 std_r = np.std(bg_sample_r)
                 avg_std = (std_l + std_r) / 2
-
-                # Guardamos para debug
                 metrics["bg_std"] = int(avg_std)
-
-                # Un fondo liso suele tener una desviación menor a 15-20
-                # Si hay objetos, sombras fuertes o texturas, sube a 40-80
-                if avg_std < 25:  # Umbral ajustable
-                    status["background_ok"] = True
+                if avg_std < 40: status["background_ok"] = True
 
             is_ready = all(status.values())
-            color = (0, 255, 0) if is_ready else (0, 0, 255)
-            cv2.rectangle(img_out, (x1, y1), (x2, y2), color, 2)
+
+            # --- DIBUJADO PROFESIONAL (NUEVO ESTILO) ---
+
+            # A. GUÍA FIJA (Óvalo Sutil Gris/Blanco)
+            # Dibuja la zona ideal con una línea suave (Anti-Aliased)
+            cv2.ellipse(img_out, (w // 2, int(h * 0.35)), (int(w * 0.14), int(h * 0.20)),
+                        0, 0, 360, (200, 200, 200), 1, cv2.LINE_AA)
+
+            # B. INDICADOR DE ROSTRO (Solo Esquinas / Brackets)
+            color = (0, 255, 0) if is_ready else (0, 0, 255) # Verde o Rojo
+            thickness = 2
+            line_len = 30 # Largo de la "L" de la esquina
+
+            # Esquina Superior Izquierda
+            cv2.line(img_out, (x1, y1), (x1 + line_len, y1), color, thickness)
+            cv2.line(img_out, (x1, y1), (x1, y1 + line_len), color, thickness)
+
+            # Esquina Superior Derecha
+            cv2.line(img_out, (x2, y1), (x2 - line_len, y1), color, thickness)
+            cv2.line(img_out, (x2, y1), (x2, y1 + line_len), color, thickness)
+
+            # Esquina Inferior Izquierda
+            cv2.line(img_out, (x1, y2), (x1 + line_len, y2), color, thickness)
+            cv2.line(img_out, (x1, y2), (x1, y2 - line_len), color, thickness)
+
+            # Esquina Inferior Derecha
+            cv2.line(img_out, (x2, y2), (x2 - line_len, y2), color, thickness)
+            cv2.line(img_out, (x2, y2), (x2, y2 - line_len), color, thickness)
+
             return img_out, status, metrics, is_ready, pts
 
         except Exception as e:
@@ -138,7 +156,6 @@ class FaceAnalyzer:
             return img_out, status, metrics, False, None
 
     def get_head_pose(self, landmarks, w, h):
-        """Calcula Yaw, Pitch y Roll en GRADOS reales"""
         img_pts = []
         for idx in self.POSE_LANDMARKS:
             lm = landmarks[idx]
