@@ -25,15 +25,15 @@ class MainWindow(QMainWindow):
             QGroupBox {
                 border: 1px solid #3e3e42;
                 border-radius: 6px;
-                margin-top: 20px; /* Espacio para el título */
+                margin-top: 20px;
                 font-weight: bold;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
-                subcontrol-position: top center; /* <--- ESTO LO CENTRA */
+                subcontrol-position: top center; 
                 padding: 0 10px;
-                color: white; /* <--- ESTO LO PONE BLANCO */
-                background-color: #1e1e1e; /* Fondo oscuro para que se lea bien */
+                color: white; 
+                background-color: #1e1e1e; 
             }
         """)
 
@@ -303,6 +303,7 @@ class MainWindow(QMainWindow):
 
     def toggle_camera(self):
         if not self.thread.isRunning():
+            self.camera_active = True
             self.thread._run_flag = True
             self.thread.start()
 
@@ -318,10 +319,13 @@ class MainWindow(QMainWindow):
                 QPushButton:hover { background-color: #b71c1c; }
             """)
         else:
+            self.camera_active = False
             self.thread.stop()
-            self.image_label.setPixmap(QPixmap())
-            self.image_label.setText("CÁMARA PAUSADA")
+            self.image_label.clear()
+            self.image_label.setText("Esperando cámara...")
+            self.image_label.setStyleSheet("color: #666; font-size: 16px;")
 
+            # Restaurar botón
             self.btn_camera_toggle.setText("INICIAR CÁMARA")
             self.btn_camera_toggle.setStyleSheet("""
                 QPushButton {
@@ -344,6 +348,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(50, lambda: self.resize(self.width(), 0))
 
     def update_image(self, cv_img):
+        if not self.camera_active and not self.showing_preview: # Si la cámara se marcó como apagada, ignoramos cualquier frame residual
+            return
         if self.showing_preview: # SI ESTAMOS EN PREVIEW, NO HACEMOS NADA
             return
 
@@ -409,7 +415,7 @@ class MainWindow(QMainWindow):
                         line_len = 25
 
                         # Dibujar las 4 esquinas
-                        # Sup. Izq
+                        # Sup. Izq.
                         cv2.line(analyzed_img, (x1, y1), (x1 + line_len, y1), color, thickness)
                         cv2.line(analyzed_img, (x1, y1), (x1, y1 + line_len), color, thickness)
                         # Sup. Der
