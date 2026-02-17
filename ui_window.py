@@ -131,11 +131,10 @@ class MainWindow(QMainWindow):
         self.setup_image_controls()
         self.setup_checklist_controls()
 
-        # Espaciador para empujar opciones avanzadas al fondo
-        self.controls_layout.addStretch()
-
         self.setup_advanced_controls()
         self.setup_debug_panel()
+
+        self.controls_layout.addStretch() # Espaciador para empujar opciones avanzadas al fondo
 
     def setup_image_controls(self):
         group = QGroupBox("AJUSTES DE IMAGEN")  # Título en mayúsculas estilo técnico
