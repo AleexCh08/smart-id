@@ -162,6 +162,7 @@ class MainWindow(QMainWindow):
         # Configuración de Sliders: (Key, Label, Min, Max, Default, Scale)
         sliders_cfg = [
             ("blur", "Nitidez (Blur)", 0, 100, 30, 1),
+            ("occlusion", "Oclusión (Color)", 10, 100, 50, 1),
             ("ear", "Ojos (EAR)", 10, 40, 20, 100),
             ("gaze", "Mirada (Gaze)", 1, 30, 8, 100),
             ("yaw", "Giro (Yaw)", 5, 45, 15, 1),
@@ -322,6 +323,7 @@ class MainWindow(QMainWindow):
         self.checks_config = {
             "face_detected": "Rostro Detectado",
             "no_hands": "Rostro Sin Manos",
+            "no_occlusion": "Rostro Visible (Sin Objetos)",
             "centered": "Rostro Centrado",
             "distance": "Distancia Correcta",
             "pose": "Postura Correcta",

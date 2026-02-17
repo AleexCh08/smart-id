@@ -39,6 +39,7 @@ class FaceAnalyzer:
         self.TH_GAZE = 0.08
         self.TH_MOUTH = 0.30
         self.TH_BG_STD = 40.0
+        self.TH_OCCLUSION = 50.0
         self.TH_AREA_MIN = 0.12
         self.TH_AREA_MAX = 0.22
 
@@ -86,6 +87,7 @@ class FaceAnalyzer:
         if "gaze" in thresholds: self.TH_GAZE = thresholds["gaze"]
         if "mouth" in thresholds: self.TH_MOUTH = thresholds["mouth"]
         if "bg" in thresholds: self.TH_BG_STD = thresholds["bg"]
+        if "occlusion" in thresholds: self.TH_OCCLUSION = thresholds["occlusion"]
         if "dist_min" in thresholds: self.TH_AREA_MIN = thresholds["dist_min"]
         if "dist_max" in thresholds: self.TH_AREA_MAX = thresholds["dist_max"]
         if "yaw" in thresholds: self.YAW_LIMIT = thresholds["yaw"]
@@ -102,7 +104,7 @@ class FaceAnalyzer:
         status = {
             "face_detected": False, "centered": False, "distance": False,
             "pose": False, "gaze": False, "eyes": False, "mouth": False,
-            "no_hands": True,
+            "no_hands": True, "no_occlusion": False,
             "lighting": False, "lighting_uniform": False, "sharpness": False, "background_ok": False
         }
         metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "lighting_dev": 0, "gaze": 0, "mouth": 0}
@@ -148,6 +150,45 @@ class FaceAnalyzer:
                 status["no_hands"] = False
             else:
                 status["no_hands"] = True
+
+            try:
+                # 1. Obtener coordenadas de referencia (Piel Segura)
+                ref_indices = [10, 234, 454]
+                ref_colors = []
+                for idx in ref_indices:
+                    px, py = pts[idx]
+                    # Tomamos un promedio de 3x3 píxeles para evitar ruido
+                    region = image[py - 1:py + 2, px - 1:px + 2]
+                    if region.size > 0:
+                        ref_colors.append(np.mean(region, axis=(0, 1)))
+
+                # Promedio del color de piel base (BGR)
+                skin_base = np.mean(ref_colors, axis=0)
+
+                # 2. Obtener coordenadas de riesgo (Donde van las mascarillas/celulares)
+                risk_indices = [1, 13, 152]  # Nariz, Boca, Barbilla
+                max_diff = 0
+
+                for idx in risk_indices:
+                    px, py = pts[idx]
+                    region = image[py - 1:py + 2, px - 1:px + 2]
+                    if region.size > 0:
+                        risk_color = np.mean(region, axis=(0, 1))
+                        # Calcular diferencia Euclideana de color
+                        diff = np.linalg.norm(skin_base - risk_color)
+                        if diff > max_diff:
+                            max_diff = diff
+
+                # 3. Evaluar
+                metrics["occlusion_diff"] = int(max_diff)  # Para debug
+                if max_diff < self.TH_OCCLUSION:
+                    status["no_occlusion"] = True
+                else:
+                    status["no_occlusion"] = False  # Objeto detectado (Color muy distinto)
+
+            except Exception as e:
+                print(f"Error oclusión: {e}")
+                status["no_occlusion"] = True
 
             # 1. Centrado
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
