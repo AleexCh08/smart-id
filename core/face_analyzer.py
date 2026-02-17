@@ -23,13 +23,15 @@ class FaceAnalyzer:
         self.hands_detector = self.mp_hands.Hands(
             static_image_mode=False,
             max_num_hands=2, # Detectamos 2 manos
-            min_detection_confidence=0.5,
+            min_detection_confidence=0.2,
+            min_tracking_confidence=0.2,
             model_complexity=0
         )
 
         # Variables para optimización
         self.frame_count = 0
         self.last_hands_detected = False
+        self.cached_hands_landmarks = None
 
         # UMBRALES CALIBRADOS
         self.TH_BLUR = 30.0
