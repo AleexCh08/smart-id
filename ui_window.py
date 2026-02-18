@@ -161,7 +161,7 @@ class MainWindow(QMainWindow):
         
         # Configuración de Sliders: (Key, Label, Min, Max, Default, Scale)
         sliders_cfg = [
-            ("blur", "Nitidez (Blur)", 0, 100, 30, 1),
+            ("blur", "Nitidez (Blur)", 0, 100, 30, 10),
             ("occlusion", "Oclusión (Color)", 10, 100, 50, 1),
             ("ear", "Ojos (EAR)", 10, 40, 20, 100),
             ("gaze", "Mirada (Gaze)", 1, 30, 8, 100),

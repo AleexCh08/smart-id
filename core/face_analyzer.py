@@ -34,12 +34,13 @@ class FaceAnalyzer:
         self.cached_hands_landmarks = None
 
         # UMBRALES CALIBRADOS
-        self.TH_BLUR = 30.0
+        self.TH_BLUR = 3.0
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
         self.TH_MOUTH = 0.30
-        self.TH_BG_STD = 40.0
+        self.TH_BG_STD = 60.0
         self.TH_OCCLUSION = 50.0
+        self.TH_LIGHT_UNIFORM = 40.0
         self.TH_AREA_MIN = 0.12
         self.TH_AREA_MAX = 0.22
 
@@ -151,43 +152,51 @@ class FaceAnalyzer:
             else:
                 status["no_hands"] = True
 
+            # Verificar oclusión
             try:
-                # 1. Obtener coordenadas de referencia (Piel Segura)
                 ref_indices = [10, 234, 454]
-                ref_colors = []
+                ref_chroma = []  # Almacenaremos solo (Cr, Cb)
+
                 for idx in ref_indices:
                     px, py = pts[idx]
-                    # Tomamos un promedio de 3x3 píxeles para evitar ruido
-                    region = image[py - 1:py + 2, px - 1:px + 2]
+                    region = image[py - 2:py + 3, px - 2:px + 3]  # Muestreo 5x5
                     if region.size > 0:
-                        ref_colors.append(np.mean(region, axis=(0, 1)))
+                        # CONVERSIÓN PDI: RGB -> YCrCb
+                        ycrcb = cv2.cvtColor(region, cv2.COLOR_BGR2YCrCb)
+                        # Nos quedamos solo con los canales 1 y 2 (Cr, Cb), ignoramos Y (Luz)
+                        mean_color = np.mean(ycrcb, axis=(0, 1))
+                        ref_chroma.append(mean_color[1:])  # [Cr, Cb]
 
-                # Promedio del color de piel base (BGR)
-                skin_base = np.mean(ref_colors, axis=0)
+                # Promedio de la piel base (Solo Color, sin Brillo)
+                if ref_chroma:
+                    skin_base = np.mean(ref_chroma, axis=0)
+                else:
+                    skin_base = np.array([0, 0])
 
-                # 2. Obtener coordenadas de riesgo (Donde van las mascarillas/celulares)
-                risk_indices = [1, 13, 152]  # Nariz, Boca, Barbilla
+                # Zonas de Riesgo: Nariz, Boca, Barbilla
+                risk_indices = [1, 13, 152]
                 max_diff = 0
 
                 for idx in risk_indices:
                     px, py = pts[idx]
-                    region = image[py - 1:py + 2, px - 1:px + 2]
+                    region = image[py - 2:py + 3, px - 2:px + 3]
                     if region.size > 0:
-                        risk_color = np.mean(region, axis=(0, 1))
-                        # Calcular diferencia Euclideana de color
-                        diff = np.linalg.norm(skin_base - risk_color)
+                        ycrcb_risk = cv2.cvtColor(region, cv2.COLOR_BGR2YCrCb)
+                        risk_chroma = np.mean(ycrcb_risk, axis=(0, 1))[1:]  # Solo Cr, Cb
+
+                        # Distancia Euclidiana solo en el plano de color
+                        diff = np.linalg.norm(skin_base - risk_chroma)
                         if diff > max_diff:
                             max_diff = diff
 
-                # 3. Evaluar
-                metrics["occlusion_diff"] = int(max_diff)  # Para debug
-                if max_diff < self.TH_OCCLUSION:
+                metrics["occlusion_diff"] = int(max_diff)
+                if max_diff < (self.TH_OCCLUSION * 0.4):  # Ajuste automático de escala
                     status["no_occlusion"] = True
                 else:
-                    status["no_occlusion"] = False  # Objeto detectado (Color muy distinto)
+                    status["no_occlusion"] = False
 
             except Exception as e:
-                print(f"Error oclusión: {e}")
+                print(f"Error Oclusión: {e}")
                 status["no_occlusion"] = True
 
             # 1. Centrado
@@ -226,24 +235,44 @@ class FaceAnalyzer:
             roi = image[y1:y2, x1:x2]
             if roi.size > 0:
                 gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+
+                hist = cv2.calcHist([gray_roi], [0], None, [256], [0, 256])
+                total_pixels = gray_roi.size
+
+                dark_pixels = np.sum(hist[:10])
+                bright_pixels = np.sum(hist[250:])
+
+                dark_ratio = dark_pixels / total_pixels
+                bright_ratio = bright_pixels / total_pixels
+
                 metrics["brightness"] = int(np.mean(gray_roi))
-                if 80 < metrics["brightness"] < 210: status["lighting"] = True
+                if dark_ratio < 0.15 and bright_ratio < 0.15 and 60 < metrics["brightness"] < 220:
+                    status["lighting"] = True
+                else:
+                    status["lighting"] = False
 
-                blur = cv2.Laplacian(gray_roi, cv2.CV_64F).var()
-                metrics["blur"] = int(blur)
-                if blur > self.TH_BLUR: status["sharpness"] = True
+                h_roi, w_roi = gray_roi.shape
+                left_half = gray_roi[:, :w_roi // 2]
+                right_half = gray_roi[:, w_roi // 2:]
 
-                # Validación de Iluminación Uniforme (Sombras)
-                mid_x = (x1 + x2) // 2
-                left_side = gray_roi[:, :(mid_x - x1)]
-                right_side = gray_roi[:, (mid_x - x1):]
-                if left_side.size > 0 and right_side.size > 0:
-                    l_bright = np.mean(left_side)
-                    r_bright = np.mean(right_side)
-                    dev = float(abs(l_bright - r_bright))
-                    metrics["lighting_dev"] = int(dev)
-                    if dev < 35.0: # Umbral de desviación (sombras duras)
-                        status["lighting_uniform"] = True
+                l_mean = np.mean(left_half)
+                r_mean = np.mean(right_half)
+                diff_light = abs(l_mean - r_mean)
+
+                metrics["lighting_dev"] = int(diff_light)
+
+                if diff_light < self.TH_LIGHT_UNIFORM:
+                    status["lighting_uniform"] = True
+                else:
+                    status["lighting_uniform"] = False
+
+                blurred_roi = cv2.GaussianBlur(gray_roi, (3, 3), 0)
+                laplacian_var = cv2.Laplacian(blurred_roi, cv2.CV_64F).var()
+
+                metrics["blur"] = int(laplacian_var)
+
+                if metrics["blur"] > self.TH_BLUR:
+                    status["sharpness"] = True
 
                 # Validación de fondo simple
                 bg_sample_l = image[10:50, 10:50]
