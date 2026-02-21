@@ -118,7 +118,7 @@ class MainWindow(QMainWindow):
         # --- CONTROLES DENTRO DE LA BARRA LATERAL ---
         # Botón Principal (Cámara)
         self.btn_camera_toggle = QPushButton("INICIAR CÁMARA")
-        self.btn_camera_toggle.setMinimumHeight(50)
+        self.btn_camera_toggle.setFixedSize(180, 40)
         self.btn_camera_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         # Estilo moderno y plano
         self.btn_camera_toggle.setStyleSheet("""
@@ -134,7 +134,7 @@ class MainWindow(QMainWindow):
             QPushButton:pressed { background-color: #005a96; }
         """)
         self.btn_camera_toggle.clicked.connect(self.toggle_camera)
-        self.controls_layout.addWidget(self.btn_camera_toggle)
+        self.controls_layout.addWidget(self.btn_camera_toggle, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         # Secciones
         self.setup_image_controls()
@@ -170,6 +170,8 @@ class MainWindow(QMainWindow):
             ("roll", "Rotación (Roll)", 5, 45, 12, 1),
             ("mouth", "Boca (Ratio)", 5, 80, 30, 100),
             ("smile", "Sonrisa (Max)", 25, 60, 40, 100),
+            ("frown", "Ceño (Min)", 50, 90, 70, 100),
+            ("eyebrow", "Cejas (Max)", 8, 20, 12, 100),
             ("bg", "Fondo (STD)", 10, 100, 40, 1),
             ("dist_min", "Dist. Min", 5, 30, 12, 100),
             ("dist_max", "Dist. Max", 20, 50, 22, 100),

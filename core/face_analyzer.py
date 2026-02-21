@@ -39,6 +39,8 @@ class FaceAnalyzer:
         self.TH_GAZE = 0.08
         self.TH_MOUTH = 0.30
         self.TH_SMILE = 0.40
+        self.TH_FROWN = 0.70
+        self.TH_EYEBROW = 0.12
         self.TH_BG_STD = 60.0
         self.TH_OCCLUSION = 50.0
         self.TH_LIGHT_UNIFORM = 40.0
@@ -89,6 +91,8 @@ class FaceAnalyzer:
         if "gaze" in thresholds: self.TH_GAZE = thresholds["gaze"]
         if "mouth" in thresholds: self.TH_MOUTH = thresholds["mouth"]
         if "smile" in thresholds: self.TH_SMILE = thresholds["smile"]
+        if "frown" in thresholds: self.TH_FROWN = thresholds["frown"]
+        if "eyebrow" in thresholds: self.TH_EYEBROW = thresholds["eyebrow"]
         if "bg" in thresholds: self.TH_BG_STD = thresholds["bg"]
         if "occlusion" in thresholds: self.TH_OCCLUSION = thresholds["occlusion"]
         if "dist_min" in thresholds: self.TH_AREA_MIN = thresholds["dist_min"]
@@ -232,17 +236,38 @@ class FaceAnalyzer:
             if m_ratio < self.TH_MOUTH: status["mouth"] = True
 
             # 3.6 Expresión Neutra (Análisis Morfológico)
-            # 1. Distancia horizontal entre comisuras de la boca (puntos 61 y 291)
+            # A. SONRISA (Expansión horizontal)
             d_mouth_w = dist.euclidean(pts[61], pts[291])
-            # 2. Ancho de la cara entre mejillas 234 y 454 para normalizar
             d_face_w = dist.euclidean(pts[234], pts[454])
-
-            # 3. Calculamos la proporción invariante a la escala
             smile_ratio = d_mouth_w / (d_face_w + 1e-6)
-            metrics["smile"] = round(smile_ratio, 3)
 
-            if smile_ratio < self.TH_SMILE: # Si la boca se estira más allá del 40% del ancho de la cara, está sonriendo
+            # B. CEÑO FRUNCIDO (Contracción de cejas internas)
+            # 107 y 336 son los extremos internos de las cejas. 133 y 362 los lagrimales (referencia)
+            d_inner_brows = dist.euclidean(pts[107], pts[336])
+            d_eyes_inner = dist.euclidean(pts[133], pts[362])
+            frown_ratio = d_inner_brows / (d_eyes_inner + 1e-6)
+
+            # C. CEJAS LEVANTADAS (Expansión vertical superior)
+            # 105 y 334 (centro ceja), 159 y 386 (centro superior ojo). 10 y 152 (alto de cara)
+            d_brow_eye_l = dist.euclidean(pts[105], pts[159])
+            d_brow_eye_r = dist.euclidean(pts[334], pts[386])
+            avg_brow_h = (d_brow_eye_l + d_brow_eye_r) / 2.0
+            d_face_h = dist.euclidean(pts[10], pts[152])
+            eyebrow_ratio = avg_brow_h / (d_face_h + 1e-6)
+
+            # Guardamos para modo debug
+            metrics["smile"] = round(smile_ratio, 3)
+            metrics["frown"] = round(frown_ratio, 3)
+            metrics["eyebrow"] = round(eyebrow_ratio, 3)
+
+            # VERIFICACIÓN UNIFICADA:
+            # 1. No sonreír (< TH_SMILE)
+            # 2. No fruncir (> TH_FROWN, porque al fruncir se acercan y el ratio baja)
+            # 3. No asombrarse (< TH_EYEBROW, porque al asombrarse se alejan y el ratio sube)
+            if (smile_ratio < self.TH_SMILE) and (frown_ratio > self.TH_FROWN) and (eyebrow_ratio < self.TH_EYEBROW):
                 status["neutral_exp"] = True
+            else:
+                status["neutral_exp"] = False
 
             # 4. Calidad ROI y Fondo
             roi = image[y1:y2, x1:x2]
