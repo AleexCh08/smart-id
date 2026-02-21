@@ -169,6 +169,7 @@ class MainWindow(QMainWindow):
             ("pitch", "Inclin. (Pitch)", 5, 45, 15, 1),
             ("roll", "Rotación (Roll)", 5, 45, 12, 1),
             ("mouth", "Boca (Ratio)", 5, 80, 30, 100),
+            ("smile", "Sonrisa (Max)", 25, 60, 40, 100),
             ("bg", "Fondo (STD)", 10, 100, 40, 1),
             ("dist_min", "Dist. Min", 5, 30, 12, 100),
             ("dist_max", "Dist. Max", 20, 50, 22, 100),
@@ -330,6 +331,7 @@ class MainWindow(QMainWindow):
             "gaze": "Mirada al Frente",
             "eyes": "Ojos Abiertos",
             "mouth": "Boca Cerrada",
+            "neutral_exp": "Expresión Neutra",
             "lighting": "Iluminación General",
             "lighting_uniform": "Luz Uniforme",
             "sharpness": "Enfoque",
@@ -497,7 +499,9 @@ class MainWindow(QMainWindow):
                         self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
                         self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
                         self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
-                        self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
+                        # self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
+                        self.lbl_mouth.setText(
+                            f"Boca: {metrics.get('mouth', 0):.3f} | Sonrisa: {metrics.get('smile', 0):.3f}")
                         
                         # Mostramos también el área de distancia en debug si existe
                         if "area" in metrics:

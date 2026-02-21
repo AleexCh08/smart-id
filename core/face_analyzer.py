@@ -38,6 +38,7 @@ class FaceAnalyzer:
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
         self.TH_MOUTH = 0.30
+        self.TH_SMILE = 0.40
         self.TH_BG_STD = 60.0
         self.TH_OCCLUSION = 50.0
         self.TH_LIGHT_UNIFORM = 40.0
@@ -87,6 +88,7 @@ class FaceAnalyzer:
         if "ear" in thresholds: self.TH_EAR = thresholds["ear"]
         if "gaze" in thresholds: self.TH_GAZE = thresholds["gaze"]
         if "mouth" in thresholds: self.TH_MOUTH = thresholds["mouth"]
+        if "smile" in thresholds: self.TH_SMILE = thresholds["smile"]
         if "bg" in thresholds: self.TH_BG_STD = thresholds["bg"]
         if "occlusion" in thresholds: self.TH_OCCLUSION = thresholds["occlusion"]
         if "dist_min" in thresholds: self.TH_AREA_MIN = thresholds["dist_min"]
@@ -105,7 +107,7 @@ class FaceAnalyzer:
         status = {
             "face_detected": False, "centered": False, "distance": False,
             "pose": False, "gaze": False, "eyes": False, "mouth": False,
-            "no_hands": True, "no_occlusion": False,
+            "no_hands": True, "no_occlusion": False, "neutral_exp": False,
             "lighting": False, "lighting_uniform": False, "sharpness": False, "background_ok": False
         }
         metrics = {"blur": 0, "yaw": 0, "pitch": 0, "roll": 0, "brightness": 0, "lighting_dev": 0, "gaze": 0, "mouth": 0}
@@ -161,11 +163,9 @@ class FaceAnalyzer:
                     px, py = pts[idx]
                     region = image[py - 2:py + 3, px - 2:px + 3]  # Muestreo 5x5
                     if region.size > 0:
-                        # CONVERSIÓN PDI: RGB -> YCrCb
                         ycrcb = cv2.cvtColor(region, cv2.COLOR_BGR2YCrCb)
-                        # Nos quedamos solo con los canales 1 y 2 (Cr, Cb), ignoramos Y (Luz)
                         mean_color = np.mean(ycrcb, axis=(0, 1))
-                        ref_chroma.append(mean_color[1:])  # [Cr, Cb]
+                        ref_chroma.append(mean_color[1:])
 
                 # Promedio de la piel base (Solo Color, sin Brillo)
                 if ref_chroma:
@@ -226,10 +226,23 @@ class FaceAnalyzer:
                     status["gaze"] = True
                     metrics["gaze"] = 0
 
-            # 3.5 Boca Cerrada (Nuevo)
+            # 3.5 Boca Cerrada
             m_ratio = self.mouth_ratio(pts[self.MOUTH])
             metrics["mouth"] = round(m_ratio, 3)
             if m_ratio < self.TH_MOUTH: status["mouth"] = True
+
+            # 3.6 Expresión Neutra (Análisis Morfológico)
+            # 1. Distancia horizontal entre comisuras de la boca (puntos 61 y 291)
+            d_mouth_w = dist.euclidean(pts[61], pts[291])
+            # 2. Ancho de la cara entre mejillas 234 y 454 para normalizar
+            d_face_w = dist.euclidean(pts[234], pts[454])
+
+            # 3. Calculamos la proporción invariante a la escala
+            smile_ratio = d_mouth_w / (d_face_w + 1e-6)
+            metrics["smile"] = round(smile_ratio, 3)
+
+            if smile_ratio < self.TH_SMILE: # Si la boca se estira más allá del 40% del ancho de la cara, está sonriendo
+                status["neutral_exp"] = True
 
             # 4. Calidad ROI y Fondo
             roi = image[y1:y2, x1:x2]
