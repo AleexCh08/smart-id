@@ -8,7 +8,7 @@ from PyQt6.QtGui import QImage, QPixmap, QIcon
 import numpy as np
 import winsound
 
-# IMPORTACIONES MODULARES
+# Importaciones modulares
 from core.camera import VideoThread
 from core.face_analyzer import FaceAnalyzer
 from core.image_processing import ImageProcessor
@@ -54,7 +54,6 @@ class MainWindow(QMainWindow):
         self.frame_counter = 0  # Necesario para el conteo de frames
         self.last_results = None  # Necesario para guardar la caché del análisis
 
-        # VARIABLES PARA AUTO-CAPTURA
         self.auto_capture_timer = QTimer()
         self.auto_capture_timer.setInterval(1000)  # 1 segundo (1000 ms)
         self.auto_capture_timer.timeout.connect(self.tick_countdown)
@@ -65,12 +64,11 @@ class MainWindow(QMainWindow):
         self.preview_raw_img = None # Variable para la imagen estática en edición
         self.preview_mask = None
 
-        # Bandera de modo debug
         self.debug_mode = False
 
         self.CONFIG_FILE = "thresholds.json"
         self.init_ui()
-        self.load_config() # Cargar después de init_ui para tener los sliders listos
+        self.load_config()
 
         self.thread.change_pixmap_signal.connect(self.update_image)
         # self.thread.start() <--- Descomentar para iniciar la camara al ejecutar
@@ -80,16 +78,12 @@ class MainWindow(QMainWindow):
         self.central_widget = QWidget()
         self.setCentralWidget(self.central_widget)
 
-        # Usamos un layout principal con márgenes 0 para llenar toda la ventana
         self.main_layout = QHBoxLayout(self.central_widget)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(0)
 
-        # --- 0. PANEL DE CALIBRACIÓN (IZQUIERDA - OCULTO) ---
         self.setup_left_debug_panel()
 
-        # --- 1. ÁREA DE VISOR (IZQUIERDA) ---
-        # Un contenedor negro puro para el video
         self.video_container = QWidget()
         self.video_container.setStyleSheet("background-color: #000000;")
         video_layout = QVBoxLayout(self.video_container)
@@ -97,16 +91,13 @@ class MainWindow(QMainWindow):
 
         self.image_label = QLabel("Esperando cámara...")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        # Quitamos bordes feos, dejamos solo la imagen limpia
         self.image_label.setStyleSheet("color: #666; font-size: 16px;")
         self.image_label.setFixedSize(800, 600)
         video_layout.addWidget(self.image_label)
 
-        self.main_layout.addWidget(self.video_container, stretch=3)  # El video ocupa más espacio (75%)
+        self.main_layout.addWidget(self.video_container, stretch=3)
 
-        # --- 2. BARRA LATERAL (DERECHA) ---
         self.sidebar_container = QWidget()
-        # Un gris un poco más claro que el fondo para diferenciarlo
         self.sidebar_container.setStyleSheet("background-color: #1e1e1e; border-left: 1px solid #333;")
         self.controls_layout = QVBoxLayout(self.sidebar_container)
         self.controls_layout.setContentsMargins(20, 20, 20, 20)
@@ -115,12 +106,10 @@ class MainWindow(QMainWindow):
 
         self.main_layout.addWidget(self.sidebar_container, stretch=1)
 
-        # --- CONTROLES DENTRO DE LA BARRA LATERAL ---
-        # Botón Principal (Cámara)
         self.btn_camera_toggle = QPushButton("INICIAR CÁMARA")
         self.btn_camera_toggle.setFixedSize(180, 40)
         self.btn_camera_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Estilo moderno y plano
+
         self.btn_camera_toggle.setStyleSheet("""
             QPushButton {
                 background-color: #007acc; 
@@ -135,15 +124,11 @@ class MainWindow(QMainWindow):
         """)
         self.btn_camera_toggle.clicked.connect(self.toggle_camera)
         self.controls_layout.addWidget(self.btn_camera_toggle, alignment=Qt.AlignmentFlag.AlignHCenter)
-
-        # Secciones
         self.setup_image_controls()
         self.setup_checklist_controls()
-
         self.setup_advanced_controls()
         self.setup_debug_panel()
-
-        self.controls_layout.addStretch() # Espaciador para empujar opciones avanzadas al fondo
+        self.controls_layout.addStretch()
 
     def setup_left_debug_panel(self):
         self.left_debug_container = QWidget()
@@ -156,10 +141,8 @@ class MainWindow(QMainWindow):
         title = QLabel("CALIBRACIÓN")
         title.setStyleSheet("font-weight: bold; color: #4dc4ff; font-size: 14px; margin-bottom: 10px;")
         layout.addWidget(title)
-
         self.threshold_sliders = {}
-        
-        # Configuración de Sliders: (Key, Label, Min, Max, Default, Scale)
+
         sliders_cfg = [
             ("blur", "Nitidez (Blur)", 0, 100, 30, 10),
             ("occlusion", "Oclusión (Color)", 10, 100, 50, 1),
@@ -193,7 +176,7 @@ class MainWindow(QMainWindow):
             slider.setValue(v_def)
             slider.valueChanged.connect(lambda v, k=key, s=scale, l=lbl_val: self.on_threshold_changed(k, v, s, l))
             layout.addWidget(slider)
-            self.threshold_sliders[key] = (slider, scale, lbl_val) # Guardamos también el label
+            self.threshold_sliders[key] = (slider, scale, lbl_val)
             layout.addSpacing(5)
 
         layout.addStretch()
@@ -207,7 +190,6 @@ class MainWindow(QMainWindow):
         self.save_config()
 
     def save_config(self):
-        """Guarda los umbrales actuales en un archivo JSON."""
         config = {}
         for key, (slider, scale, label) in self.threshold_sliders.items():
             config[key] = slider.value()
@@ -219,15 +201,13 @@ class MainWindow(QMainWindow):
             print(f"Error al guardar config: {e}")
 
     def load_config(self):
-        """Carga los umbrales desde el archivo JSON."""
         if not os.path.exists(self.CONFIG_FILE):
             return
 
         try:
             with open(self.CONFIG_FILE, 'r') as f:
                 config = json.load(f)
-            
-            # Bloqueamos señales temporalmente para no disparar save_config en cada update
+
             for key, config_item in self.threshold_sliders.items():
                 if key in config:
                     slider, scale, label = config_item
@@ -242,11 +222,10 @@ class MainWindow(QMainWindow):
             print(f"Error al cargar config: {e}")
 
     def setup_image_controls(self):
-        group = QGroupBox("AJUSTES DE IMAGEN")  # Título en mayúsculas estilo técnico
+        group = QGroupBox("AJUSTES DE IMAGEN")
         layout = QGridLayout()
         layout.setVerticalSpacing(15)
 
-        # --- BRILLO ---
         self.lbl_brightness_txt = QLabel("Brillo")
         self.lbl_brightness_txt.setStyleSheet("color: #aaaaaa; font-size: 12px;")
 
@@ -262,7 +241,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.lbl_brightness_val, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
         layout.addWidget(self.slider_brightness, 1, 0, 1, 2)
 
-        # --- CONTRASTE ---
         self.lbl_contrast_txt = QLabel("Contraste")
         self.lbl_contrast_txt.setStyleSheet("color: #aaaaaa; font-size: 12px;")
 
@@ -278,10 +256,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.lbl_contrast_val, 2, 1, alignment=Qt.AlignmentFlag.AlignRight)
         layout.addWidget(self.slider_contrast, 3, 0, 1, 2)
 
-        # --- BOTÓN DE REINICIO ---
         self.btn_reset_img = QPushButton("Restaurar")
         self.btn_reset_img.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Botón sutil (outline style)
+
         self.btn_reset_img.setStyleSheet("""
             QPushButton {
                 background-color: transparent; 
@@ -321,8 +298,6 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout()
         layout.setSpacing(5)
 
-        # Estilo base para los items de la lista
-        # Quitamos bordes inferiores para un look más limpio, usamos iconos y colores
         self.checks_config = {
             "face_detected": "Rostro Detectado",
             "no_hands": "Rostro Sin Manos",
@@ -341,26 +316,21 @@ class MainWindow(QMainWindow):
         }
 
         for key, text in self.checks_config.items():
-            # Inicialmente gris (neutro)
             lbl = QLabel(f"⚪  {text}")
             lbl.setStyleSheet("color: #666; font-size: 13px; padding: 2px;")
             layout.addWidget(lbl)
             self.check_labels[key] = lbl
 
         layout.addSpacing(10)
-
-        # --- BOTONES DE ACCIÓN ---
         self.buttons_layout = QHBoxLayout()
         self.buttons_layout.setSpacing(10)
 
-        # Botón Capturar
         self.btn_capture = QPushButton("CAPTURAR ID")
-        self.btn_capture.setMinimumHeight(45)
+        self.btn_capture.setMinimumHeight(40)
         self.btn_capture.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_capture.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.btn_capture.setEnabled(False)
         self.btn_capture.clicked.connect(self.handle_capture_click)
-        # Estilo del botón capturar (Deshabilitado por defecto)
         self.btn_capture.setStyleSheet("""
             QPushButton { background-color: #333; color: #555; border-radius: 6px; font-weight: bold; border: none;}
             QPushButton:enabled { background-color: #28a745; color: white; }
@@ -368,9 +338,8 @@ class MainWindow(QMainWindow):
         """)
         self.buttons_layout.addWidget(self.btn_capture)
 
-        # Botón Guardar
-        self.btn_save_final = QPushButton("💾 GUARDAR")
-        self.btn_save_final.setMinimumHeight(45)
+        self.btn_save_final = QPushButton("GUARDAR")
+        self.btn_save_final.setMinimumHeight(40)
         self.btn_save_final.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_save_final.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.btn_save_final.setStyleSheet("""
@@ -390,7 +359,6 @@ class MainWindow(QMainWindow):
         self.debug_group.setStyleSheet("background-color: #333; color: #00ff00; font-family: Consolas;")
         layout = QGridLayout()
 
-        # Etiquetas para valores numéricos
         self.lbl_yaw = QLabel("Yaw: 0")
         self.lbl_pitch = QLabel("Pitch: 0")
         self.lbl_roll = QLabel("Roll: 0")
@@ -409,8 +377,6 @@ class MainWindow(QMainWindow):
 
         self.debug_group.setLayout(layout)
         self.controls_layout.addWidget(self.debug_group)
-
-        # Ocultar por defecto
         self.debug_group.setVisible(False)
 
     def toggle_camera(self):
@@ -438,7 +404,6 @@ class MainWindow(QMainWindow):
             self.image_label.setStyleSheet("color: #666; font-size: 16px;")
             self.reset_checklist_ui()
 
-            # Restaurar botón
             self.btn_camera_toggle.setText("INICIAR CÁMARA")
             self.btn_camera_toggle.setStyleSheet("""
                 QPushButton {
@@ -456,20 +421,17 @@ class MainWindow(QMainWindow):
         self.debug_group.setVisible(checked)
         self.left_debug_container.setVisible(checked)
 
-        # REAJUSTE AUTOMÁTICO
-        # Si se oculta, forzamos a la ventana a recalcular su tamaño mínimo
         if not checked:
             QTimer.singleShot(50, lambda: self.resize(self.width(), 0))
 
     def update_image(self, cv_img):
-        if not self.camera_active and not self.showing_preview: # Si la cámara se marcó como apagada, ignoramos cualquier frame residual
+        if not self.camera_active and not self.showing_preview:
             return
-        if self.showing_preview: # SI ESTAMOS EN PREVIEW, NO HACEMOS NADA
+        if self.showing_preview:
             return
 
         try:
             if cv_img is None: return
-            # PRE-PROCESAMIENTO (Brillo/Contraste)
             use_gpu = self.chk_gpu.isChecked()
             alpha_calc = 1.0 + (self.contrast_value / 100.0)
 
@@ -480,20 +442,13 @@ class MainWindow(QMainWindow):
             else:
                 processed_img = cv2.convertScaleAbs(cv_img, alpha=alpha_calc, beta=self.brightness_value)
 
-            # --- 2. LÓGICA DE ANÁLISIS INTELIGENTE ---
             self.frame_counter += 1
-
-            # Definir si toca analizar en este cuadro
-            # Si es Modo GPU -> Analiza SIEMPRE (True)
-            # Si es Modo CPU -> Analiza solo 1 de cada 3 cuadros
             should_analyze = True if use_gpu else (self.frame_counter % 3 == 0)
 
             if should_analyze:
-                # CÁLCULO PESADO (Validaciones)
                 analyzed_img, status, metrics, is_ready, pts = self.analyzer.process(processed_img)
                 self.last_results = (status, metrics, is_ready, pts)
 
-                # Actualizamos DEBUG solo cuando hay datos nuevos
                 if self.debug_mode and metrics:
                     try:
                         self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
@@ -502,22 +457,17 @@ class MainWindow(QMainWindow):
                         self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
                         self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
                         self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
-                        # self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
                         self.lbl_mouth.setText(
                             f"Boca: {metrics.get('mouth', 0):.3f} | Sonrisa: {metrics.get('smile', 0):.3f}")
-                        
-                        # Mostramos también el área de distancia en debug si existe
+
                         if "area" in metrics:
-                             # Reutilizamos lbl_light para mostrar área si no queremos crear más labels
                              self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Área: {metrics.get('area', 0)}")
                     except:
                         pass
             else:
-                # RECUPERAR DE CACHÉ OPTIMIZADO
                 if self.last_results:
                     status, metrics, is_ready, pts = self.last_results
 
-                    # ACTUALIZACIÓN EN TIEMPO REAL (Gaze Fix)
                     if self.debug_mode and metrics:
                         try:
                             self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
@@ -532,12 +482,10 @@ class MainWindow(QMainWindow):
                     analyzed_img = processed_img.copy()
                     h, w, _ = analyzed_img.shape
 
-                    # 1. GUÍA (USAR LA FUNCIÓN DEL ANALYZER, NO ELIPSES DIRECTAS)
                     color = (76, 175, 80) if is_ready else (200, 200, 200)
                     thick = 3 if is_ready else 1
                     self.analyzer.draw_face_guide(analyzed_img, w, h, color, thick)
 
-                    # 2. BRACKETS DE ROSTRO (Si hay datos previos)
                     if pts is not None and len(pts) > 0:
                         import numpy as np
                         x1, y1 = np.min(pts, axis=0)
@@ -549,17 +497,15 @@ class MainWindow(QMainWindow):
                         thickness = 2
                         line_len = 25
 
-                        # Dibujar las 4 esquinas
-                        # Sup. Izq.
                         cv2.line(analyzed_img, (x1, y1), (x1 + line_len, y1), color, thickness)
                         cv2.line(analyzed_img, (x1, y1), (x1, y1 + line_len), color, thickness)
-                        # Sup. Der
+
                         cv2.line(analyzed_img, (x2, y1), (x2 - line_len, y1), color, thickness)
                         cv2.line(analyzed_img, (x2, y1), (x2, y1 + line_len), color, thickness)
-                        # Inf. Izq
+
                         cv2.line(analyzed_img, (x1, y2), (x1 + line_len, y2), color, thickness)
                         cv2.line(analyzed_img, (x1, y2), (x1, y2 - line_len), color, thickness)
-                        # Inf. Der
+
                         cv2.line(analyzed_img, (x2, y2), (x2 - line_len, y2), color, thickness)
                         cv2.line(analyzed_img, (x2, y2), (x2, y2 - line_len), color, thickness)
 
@@ -569,15 +515,11 @@ class MainWindow(QMainWindow):
 
             self.update_checklist_ui(status)
 
-            # --- 3. DIBUJADO DE OVERLAYS ADICIONALES (COUNTDOWN) ---
             if self.is_auto_capturing:
-                # countdown_value va de 3 a 1.
                 total_time = 3.0
                 progress = (total_time - (self.countdown_value - 0.5)) / total_time
                 self.analyzer.draw_countdown_ring(analyzed_img, analyzed_img.shape[1], analyzed_img.shape[0], progress)
 
-            # --- 3. LÓGICA DE AUTO-CAPTURA Y BOTÓN ---
-            # Usamos 'is_ready' que viene del cálculo actual O del caché
             if is_ready:
                 self.current_processed_frame = processed_img
                 self.last_valid_pts = pts
@@ -592,13 +534,10 @@ class MainWindow(QMainWindow):
                 self.btn_capture.setStyleSheet(
                     "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
 
-            # --- 4. RENDERIZADO FINAL EN PANTALLA ---
             if analyzed_img is not None:
                 rgb_image = cv2.cvtColor(analyzed_img, cv2.COLOR_BGR2RGB)
                 h, w, ch = rgb_image.shape
                 qt_img = QImage(rgb_image.data, w, h, ch * w, QImage.Format.Format_RGB888)
-
-                # Escalado eficiente
                 self.image_label.setPixmap(
                     QPixmap.fromImage(qt_img.scaled(800, 600, Qt.AspectRatioMode.KeepAspectRatio)))
 
@@ -609,11 +548,9 @@ class MainWindow(QMainWindow):
         for key, label in self.check_labels.items():
             text = self.checks_config[key]
             if status.get(key, False):
-                # Éxito: Icono verde brillante, texto blanco
                 label.setText(f"✓  {text}")
                 label.setStyleSheet("color: #4caf50; font-weight: bold; font-size: 13px; padding: 2px;")
             else:
-                # Fallo: Icono rojo suave, texto gris claro (no rojo chillón para no estresar)
                 label.setText(f"✕  {text}")
                 label.setStyleSheet("color: #d32f2f; font-size: 13px; padding: 2px;")
 
@@ -627,53 +564,55 @@ class MainWindow(QMainWindow):
         if self.current_processed_frame is None: return
 
         try:
-            # 1. Detener cámara y temporizadores
             self.auto_capture_timer.stop()
             self.is_auto_capturing = False
-            self.showing_preview = True  # Bloqueamos update_image
+            self.showing_preview = True
 
             if self.thread.isRunning():
                 self.thread.stop()
 
             self.btn_capture.setText("PROCESANDO...")
-            self.btn_capture.repaint()  # Forzar actualización visual
+            self.btn_capture.repaint()
             QApplication.processEvents()
 
-            # 2. Obtener CAPAS usando el procesador YA CARGADO
-            # Usamos self.image_processor en vez de crear uno nuevo
             self.preview_raw_img, self.preview_mask = self.image_processor.get_preview_data(
                 self.current_processed_frame, self.last_valid_pts
             )
 
             if self.preview_raw_img is not None:
-                # 3. Mostrar controles de edición
-                self.btn_capture.setText("❌ DESCARTAR")
-                self.btn_capture.setStyleSheet("background-color: #dc3545; color: white; font-weight: bold;")
+                self.btn_capture.setText("DESCARTAR")
+                self.btn_capture.setStyleSheet("""
+                    QPushButton { 
+                        background-color: #dc3545; 
+                        color: white; 
+                        border-radius: 6px; 
+                        font-weight: bold; 
+                        border: none; 
+                        font-size: 13px; 
+                    }
+                    QPushButton:hover { background-color: #c82333; }
+                """)
                 self.btn_capture.setEnabled(True)
                 self.btn_save_final.setVisible(True)
-
-                # Renderizar primera vez
                 self.update_preview_display()
             else:
                 print("Error: get_preview_data devolvió None")
                 self.reset_session()
 
         except Exception as e:
-            print(f"CRASH EN SAVE_PHOTO: {e}")
+            print(f"Error salvando la foto: {e}")
             import traceback
-            traceback.print_exc()  # Esto te dirá la línea exacta del error
+            traceback.print_exc()
             self.reset_session()
 
     def reset_capture_button(self):
         self.btn_capture.setText("CAPTURAR ID")
-        # El estado Enabled se actualizará solo en el siguiente update_image
 
     def closeEvent(self, event):
         self.thread.stop()
         event.accept()
 
     def toggle_performance_mode(self, checked):
-        # True = Modelo Pesado (GPU), False = Modelo Ligero (CPU)
         print(f"Cambiando modo. GPU Activa: {checked}")
         self.analyzer = FaceAnalyzer(use_gpu_mode=checked)
 
@@ -683,10 +622,8 @@ class MainWindow(QMainWindow):
         layout.setSpacing(10)
         layout.setContentsMargins(15, 20, 15, 15)
 
-        # 1. Checkbox de GPU (Alto Rendimiento)
         self.chk_gpu = QCheckBox("Modo Alto Rendimiento (GPU)")
         self.chk_gpu.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Estilo cian suave para diferenciar
         self.chk_gpu.setStyleSheet("""
             QCheckBox { color: #4dc4ff; font-weight: bold; }
             QCheckBox::indicator:checked { background-color: #4dc4ff; border-color: #4dc4ff; }
@@ -695,7 +632,6 @@ class MainWindow(QMainWindow):
         self.chk_gpu.toggled.connect(self.toggle_performance_mode)
         layout.addWidget(self.chk_gpu)
 
-        # 2. Checkbox de Debug (Recuperado)
         self.chk_debug = QCheckBox("Modo Depuración / Calibración")
         self.chk_debug.setCursor(Qt.CursorShape.PointingHandCursor)
         # Estilo naranja suave
@@ -711,13 +647,11 @@ class MainWindow(QMainWindow):
         self.controls_layout.addWidget(group)
 
     def start_auto_capture(self):
-        """Inicia la cuenta regresiva si no está ya corriendo"""
         if not self.is_auto_capturing:
             self.is_auto_capturing = True
             self.countdown_value = 3  # Reiniciamos a 3 segundos
             self.auto_capture_timer.start()
 
-            # Cambio visual inmediato
             self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
             self.btn_capture.setStyleSheet("""
                 background-color: #ff9800; 
@@ -728,31 +662,24 @@ class MainWindow(QMainWindow):
             """)
 
     def cancel_auto_capture(self):
-        """Detiene la cuenta si el usuario se mueve"""
         if self.is_auto_capturing:
             self.is_auto_capturing = False
             self.auto_capture_timer.stop()
             self.countdown_value = 3
-
-            # Restauramos el botón a su estado normal (deshabilitado o habilitado lo manejará update_image)
             self.btn_capture.setText("CAPTURAR ID")
-            # El estilo lo actualizará update_image en el siguiente ciclo
 
     def tick_countdown(self):
-        """Se ejecuta cada segundo"""
         self.countdown_value -= 1
 
         if self.countdown_value <= 0:
-            # ¡TIEMPO CUMPLIDO!
-            winsound.Beep(2000, 300) # Beep final más agudo
+            winsound.Beep(2000, 300)
             self.auto_capture_timer.stop()
             self.is_auto_capturing = False
             self.btn_capture.setText("¡CAPTURANDO!")
             self.btn_capture.setStyleSheet("background-color: #28a745; color: white;")
-            self.save_photo()  # Tomamos la foto
+            self.save_photo()
         else:
-            # Actualizamos el número en el botón
-            winsound.Beep(1000, 150) # Beep de aviso
+            winsound.Beep(1000, 150) # Beep
             self.btn_capture.setText(f"✋ QUIETO... {self.countdown_value}")
 
     def handle_capture_click(self):
@@ -768,8 +695,6 @@ class MainWindow(QMainWindow):
         beta = self.brightness_value
         adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
 
-        # Blending suave usando la máscara de feathering
-        # final_view = (Face * Mask) + (White * (1 - Mask))
         mask_f = self.preview_mask.astype(float)
         face_f = adjusted_face.astype(float)
         bg_white_f = (np.ones_like(adjusted_face) * 255).astype(float)
@@ -782,11 +707,9 @@ class MainWindow(QMainWindow):
         self.image_label.setPixmap(QPixmap.fromImage(qt_img).scaled(800, 600, Qt.AspectRatioMode.KeepAspectRatio))
 
     def final_save_action(self):
-        """Guarda la composición final en disco"""
         if self.preview_raw_img is None: return
 
         try:
-            # 1. Replicar la mezcla final
             alpha = 1.0 + (self.contrast_value / 100.0)
             beta = self.brightness_value
             adjusted_face = cv2.convertScaleAbs(self.preview_raw_img, alpha=alpha, beta=beta)
@@ -796,12 +719,10 @@ class MainWindow(QMainWindow):
             bg_white_f = (np.ones_like(adjusted_face) * 255).astype(float)
             final_img = (face_f * mask_f + bg_white_f * (1.0 - mask_f)).astype(np.uint8)
 
-            # 2. Guardar
             filename = f"ID_FINAL_{int(time.time())}.jpg"
             cv2.imwrite(filename, final_img)
             print(f"Foto guardada: {filename}")
 
-            # 3. Reiniciar
             self.reset_session()
 
         except Exception as e:
@@ -813,7 +734,6 @@ class MainWindow(QMainWindow):
         self.countdown_value = 3
         self.preview_raw_img = None  # Limpiamos memoria
 
-        # Restaurar UI
         self.btn_save_final.setVisible(False)  # Ocultar botón Guardar
         self.btn_capture.setText("CAPTURAR ID")
         self.btn_capture.setEnabled(False)
@@ -824,5 +744,4 @@ class MainWindow(QMainWindow):
             self.thread._run_flag = True
             self.thread.start()
 
-        # Opcional: Resetear sliders al volver a empezar
         self.reset_image_controls()

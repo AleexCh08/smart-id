@@ -2,7 +2,6 @@ import cv2
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 
-
 class VideoThread(QThread):
     change_pixmap_signal = pyqtSignal(np.ndarray)
 
@@ -13,7 +12,6 @@ class VideoThread(QThread):
 
     def run(self):
         cap = cv2.VideoCapture(self.camera_index)
-        # Configuración opcional para forzar mejor resolución si la cámara lo soporta
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 

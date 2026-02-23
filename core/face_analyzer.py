@@ -18,11 +18,11 @@ class FaceAnalyzer:
             min_tracking_confidence=0.5
         )
 
-        # DETECTOR DE MANOS
+        # Detector de manos
         self.mp_hands = mp.solutions.hands
         self.hands_detector = self.mp_hands.Hands(
             static_image_mode=False,
-            max_num_hands=2, # Detectamos 2 manos
+            max_num_hands=2,
             min_detection_confidence=0.2,
             min_tracking_confidence=0.2,
             model_complexity=0
@@ -33,7 +33,7 @@ class FaceAnalyzer:
         self.last_hands_detected = False
         self.cached_hands_landmarks = None
 
-        # UMBRALES CALIBRADOS
+        # Umbrales calibrados
         self.TH_BLUR = 3.0
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
@@ -51,20 +51,17 @@ class FaceAnalyzer:
         self.PITCH_LIMIT = 15
         self.ROLL_LIMIT = 12
 
-        # --- CARGA Y CACHÉ DE ASSET DE GUÍA ---
         self.guide_img = None
-        # Cache para versiones pre-renderizadas (evita cálculos por frame)
         self._guide_cache = {
             "last_w": 0, "last_h": 0, 
-            "mask": None,      # Máscara binaria (uint8)
-            "inv_mask": None,  # Máscara invertida (uint8)
-            "tinted_green": None, # Versión pre-coloreada verde
-            "tinted_red": None,   # Versión pre-coloreada roja
-            "tinted_white": None  # Versión original blanca
+            "mask": None,
+            "inv_mask": None,
+            "tinted_green": None,
+            "tinted_red": None,
+            "tinted_white": None
         }
         
         try:
-            # Buscamos en assets/guide.png
             import os
             base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             asset_path = os.path.join(base_path, "assets", "guide.png")
@@ -73,12 +70,10 @@ class FaceAnalyzer:
         except Exception as e:
             print(f"Error cargando guía: {e}")
 
-        # Índices
         self.LEFT_EYE = [33, 160, 158, 133, 153, 144]
         self.RIGHT_EYE = [362, 385, 387, 263, 373, 380]
-        self.MOUTH = [61, 291, 13, 14] # Esquinas y labios internos (arriba, abajo)
+        self.MOUTH = [61, 291, 13, 14]
 
-        # Modelo 3D para Postura
         self.POSE_LANDMARKS = [1, 152, 33, 263, 61, 291]
         self.model_points = np.array([
             (0.0, 0.0, 0.0), (0.0, -330.0, -65.0), (-225.0, 170.0, -135.0),
@@ -127,7 +122,6 @@ class FaceAnalyzer:
             lms_list = getattr(res, 'multi_face_landmarks', None)
 
             if not lms_list:
-                # Si no hay cara, al menos dibujamos la guía fija sutil
                 self.draw_face_guide(img_out, w, h, (100, 100, 100), 1)
                 return img_out, status, metrics, False, None
 
@@ -161,23 +155,21 @@ class FaceAnalyzer:
             # Verificar oclusión
             try:
                 ref_indices = [10, 234, 454]
-                ref_chroma = []  # Almacenaremos solo (Cr, Cb)
+                ref_chroma = []
 
                 for idx in ref_indices:
                     px, py = pts[idx]
-                    region = image[py - 2:py + 3, px - 2:px + 3]  # Muestreo 5x5
+                    region = image[py - 2:py + 3, px - 2:px + 3]
                     if region.size > 0:
                         ycrcb = cv2.cvtColor(region, cv2.COLOR_BGR2YCrCb)
                         mean_color = np.mean(ycrcb, axis=(0, 1))
                         ref_chroma.append(mean_color[1:])
 
-                # Promedio de la piel base (Solo Color, sin Brillo)
                 if ref_chroma:
                     skin_base = np.mean(ref_chroma, axis=0)
                 else:
                     skin_base = np.array([0, 0])
 
-                # Zonas de Riesgo: Nariz, Boca, Barbilla
                 risk_indices = [1, 13, 152]
                 max_diff = 0
 
@@ -186,15 +178,14 @@ class FaceAnalyzer:
                     region = image[py - 2:py + 3, px - 2:px + 3]
                     if region.size > 0:
                         ycrcb_risk = cv2.cvtColor(region, cv2.COLOR_BGR2YCrCb)
-                        risk_chroma = np.mean(ycrcb_risk, axis=(0, 1))[1:]  # Solo Cr, Cb
+                        risk_chroma = np.mean(ycrcb_risk, axis=(0, 1))[1:]
 
-                        # Distancia Euclidiana solo en el plano de color
                         diff = np.linalg.norm(skin_base - risk_chroma)
                         if diff > max_diff:
                             max_diff = diff
 
                 metrics["occlusion_diff"] = int(max_diff)
-                if max_diff < (self.TH_OCCLUSION * 0.4):  # Ajuste automático de escala
+                if max_diff < (self.TH_OCCLUSION * 0.4):
                     status["no_occlusion"] = True
                 else:
                     status["no_occlusion"] = False
@@ -203,18 +194,18 @@ class FaceAnalyzer:
                 print(f"Error Oclusión: {e}")
                 status["no_occlusion"] = True
 
-            # 1. Centrado
+            # Centrado
             cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
             if abs(cx - w // 2) < w * 0.06 and abs(cy - h * 0.35) < h * 0.08:
                 status["centered"] = True
 
-            # 2. Distancia
+            # Distancia
             area = ((x2 - x1) * (y2 - y1)) / (w * h)
             metrics["area"] = round(area, 3)
             if self.TH_AREA_MIN < area < self.TH_AREA_MAX:
                 status["distance"] = True
 
-            # 3. Postura y Ojos
+            # Postura y Ojos
             p, y, r = self.get_head_pose(lms, w, h)
             metrics.update({"yaw": int(y), "pitch": int(p), "roll": int(r)})
             if abs(y) < 15 and abs(p) < 15 and abs(r) < 12: status["pose"] = True
@@ -230,25 +221,23 @@ class FaceAnalyzer:
                     status["gaze"] = True
                     metrics["gaze"] = 0
 
-            # 3.5 Boca Cerrada
+            # Boca Cerrada
             m_ratio = self.mouth_ratio(pts[self.MOUTH])
             metrics["mouth"] = round(m_ratio, 3)
             if m_ratio < self.TH_MOUTH: status["mouth"] = True
 
-            # 3.6 Expresión Neutra (Análisis Morfológico)
-            # A. SONRISA (Expansión horizontal)
+            # Expresión Neutra (Análisis Morfológico)
+            # SONRISA (Expansión horizontal)
             d_mouth_w = dist.euclidean(pts[61], pts[291])
             d_face_w = dist.euclidean(pts[234], pts[454])
             smile_ratio = d_mouth_w / (d_face_w + 1e-6)
 
-            # B. CEÑO FRUNCIDO (Contracción de cejas internas)
-            # 107 y 336 son los extremos internos de las cejas. 133 y 362 los lagrimales (referencia)
+            # CEÑO FRUNCIDO (Contracción de cejas internas)
             d_inner_brows = dist.euclidean(pts[107], pts[336])
             d_eyes_inner = dist.euclidean(pts[133], pts[362])
             frown_ratio = d_inner_brows / (d_eyes_inner + 1e-6)
 
-            # C. CEJAS LEVANTADAS (Expansión vertical superior)
-            # 105 y 334 (centro ceja), 159 y 386 (centro superior ojo). 10 y 152 (alto de cara)
+            # CEJAS LEVANTADAS (Expansión vertical superior)
             d_brow_eye_l = dist.euclidean(pts[105], pts[159])
             d_brow_eye_r = dist.euclidean(pts[334], pts[386])
             avg_brow_h = (d_brow_eye_l + d_brow_eye_r) / 2.0
@@ -260,16 +249,12 @@ class FaceAnalyzer:
             metrics["frown"] = round(frown_ratio, 3)
             metrics["eyebrow"] = round(eyebrow_ratio, 3)
 
-            # VERIFICACIÓN UNIFICADA:
-            # 1. No sonreír (< TH_SMILE)
-            # 2. No fruncir (> TH_FROWN, porque al fruncir se acercan y el ratio baja)
-            # 3. No asombrarse (< TH_EYEBROW, porque al asombrarse se alejan y el ratio sube)
             if (smile_ratio < self.TH_SMILE) and (frown_ratio > self.TH_FROWN) and (eyebrow_ratio < self.TH_EYEBROW):
                 status["neutral_exp"] = True
             else:
                 status["neutral_exp"] = False
 
-            # 4. Calidad ROI y Fondo
+            # Calidad ROI y Fondo
             roi = image[y1:y2, x1:x2]
             if roi.size > 0:
                 gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
@@ -323,36 +308,28 @@ class FaceAnalyzer:
 
             is_ready = all(status.values())
 
-            # --- DIBUJADO PROFESIONAL (NUEVO ESTILO) ---
-
-            # A. GUÍA DINÁMICA (UNA ÚNICA LLAMADA)
+            # Dibujado
             overlay_color = (76, 175, 80) if is_ready else (200, 200, 200)
             overlay_thick = 3 if is_ready else 1
             
             self.draw_face_guide(img_out, w, h, overlay_color, overlay_thick)
 
-            # B. INDICADOR DE ROSTRO (Brackets Animados)
-            color = (76, 175, 80) if is_ready else (0, 0, 255) # Verde o Rojo
+            color = (76, 175, 80) if is_ready else (0, 0, 255)
             thickness = 2
-            line_len = 30 # Largo de la "L" de la esquina
-            
-            # Añadimos un pequeño offset si no está listo para "buscar" el rostro
+            line_len = 30
+
             off = 0 if is_ready else int(np.sin(time.time() * 10) * 3)
             x1, y1, x2, y2 = x1-off, y1-off, x2+off, y2+off
 
-            # Esquina Superior Izquierda
             cv2.line(img_out, (x1, y1), (x1 + line_len, y1), color, thickness)
             cv2.line(img_out, (x1, y1), (x1, y1 + line_len), color, thickness)
 
-            # Esquina Superior Derecha
             cv2.line(img_out, (x2, y1), (x2 - line_len, y1), color, thickness)
             cv2.line(img_out, (x2, y1), (x2, y1 + line_len), color, thickness)
 
-            # Esquina Inferior Izquierda
             cv2.line(img_out, (x1, y2), (x1 + line_len, y2), color, thickness)
             cv2.line(img_out, (x1, y2), (x1, y2 - line_len), color, thickness)
 
-            # Esquina Inferior Derecha
             cv2.line(img_out, (x2, y2), (x2 - line_len, y2), color, thickness)
             cv2.line(img_out, (x2, y2), (x2, y2 - line_len), color, thickness)
 
@@ -382,12 +359,7 @@ class FaceAnalyzer:
             self.model_points, img_pts, camera_matrix, dist_coeffs, flags=cv2.SOLVEPNP_ITERATIVE
         )
 
-        # Convertir vector de rotación a matriz de rotación
         rmat, _ = cv2.Rodrigues(rotation_vector)
-
-        # Calcular ángulos de Euler (Pitch, Yaw, Roll) desde la matriz
-        # Proyección de la matriz de rotación a ángulos
-        # Sy calcula si hay 'Gimbal Lock' (singularidad)
         sy = np.sqrt(rmat[0, 0] * rmat[0, 0] + rmat[1, 0] * rmat[1, 0])
         singular = sy < 1e-6
 
@@ -400,28 +372,15 @@ class FaceAnalyzer:
             y = np.arctan2(-rmat[2, 0], sy)
             z = 0
 
-        # Convertir radianes a grados
         pitch = x * 180.0 / np.pi
         yaw = y * 180.0 / np.pi
         roll = z * 180.0 / np.pi
 
-        # AJUSTE DE COORDENADAS PARA QUE 0 SEA MIRAR AL FRENTE
-        # Dependiendo del modelo 3D, a veces sale desplazado (ej: 180 grados).
-        # Lo normalizamos al rango -180 a 180.
-
-        # Pitch: Mirar arriba/abajo. A veces sale invertido.
-        # Ajuste empírico básico:
+        # Pitch: Mirar arriba/abajo.
         if pitch > 0:
             pitch = 180 - pitch
         else:
             pitch = -180 - pitch
-
-        # Yaw: Mirar izquierda/derecha.
-        # Roll: Inclinar cabeza.
-
-        # Nota: Estos "mapeos" dependen de cómo OpenCV resuelve tu PnP.
-        # Si ves valores constantes de 170, réstale 180 aquí mismo.
-
         return pitch, yaw, roll
 
     def ear(self, pts):
@@ -429,13 +388,11 @@ class FaceAnalyzer:
                     2.0 * dist.euclidean(pts[0], pts[3]))
 
     def mouth_ratio(self, pts):
-        # Distancia entre labios internos vs ancho de boca
         d_v = dist.euclidean(pts[2], pts[3])
         d_h = dist.euclidean(pts[0], pts[1])
         return d_v / (d_h + 1e-6)
 
     def draw_face_guide(self, img, w, h, color, thickness):
-        """Dibuja una guía estilo HUD o asset pre-renderizado (Ultra Optimizado)."""
         cx, cy = w // 2, int(h * 0.35)
         base = min(w, h)
         rx, ry = int(base * 0.18), int(base * 0.18 * 1.4)
@@ -443,7 +400,6 @@ class FaceAnalyzer:
         guide = self.guide_img
         if guide is not None:
             try:
-                # 1. CÁLCULO DE DIMENSIONES (Solo para verificar si cache es válido)
                 gh_raw, gw_raw = guide.shape[:2]
                 asset_aspect = gw_raw / gh_raw
                 render_h = int(h * 0.85)
@@ -452,20 +408,15 @@ class FaceAnalyzer:
                     render_w = int(w * 0.9)
                     render_h = int(render_w / asset_aspect)
 
-                # 2. RE-VALIDAR CACHÉ (Solo si cambia el tamaño del viewport)
                 cache = self._guide_cache
                 if cache["last_w"] != render_w or cache["last_h"] != render_h:
                     resized = cv2.resize(guide, (render_w, render_h), interpolation=cv2.INTER_AREA)
                     if resized.shape[2] == 4:
-                        # Extraer alpha y crear máscara binaria
                         _, _, _, a = cv2.split(resized)
                         _, mask_bin = cv2.threshold(a, 10, 255, cv2.THRESH_BINARY)
-                        
-                        # Pre-renderizar versiones de colores
-                        # Esto se hace solo UNA vez cuando cambia el tamaño de la ventana
+
                         bg_black = np.zeros((render_h, render_w, 3), dtype=np.uint8)
-                        
-                        # Generamos las versiones coloreadas
+
                         cache["tinted_green"] = cv2.bitwise_and(np.full_like(bg_black, (76, 175, 80)), np.full_like(bg_black, (255,255,255)), mask=mask_bin)
                         cache["tinted_red"] = cv2.bitwise_and(np.full_like(bg_black, (50, 50, 200)), np.full_like(bg_black, (255,255,255)), mask=mask_bin)
                         cache["tinted_white"] = cv2.bitwise_and(resized[:,:,:3], resized[:,:,:3], mask=mask_bin)
@@ -478,16 +429,13 @@ class FaceAnalyzer:
                     
                     cache["last_w"], cache["last_h"] = render_w, render_h
 
-                # 3. DETERMINAR COLOR (Selección de buffer pre-renderizado)
-                # color es (B, G, R). Buscamos coincidencias con verde/rojo comunes
-                if color[1] > color[2]: # Predomina Verde
+                if color[1] > color[2]:
                     asset_to_draw = cache["tinted_green"]
-                elif color[2] > color[1]: # Predomina Rojo
+                elif color[2] > color[1]:
                     asset_to_draw = cache["tinted_red"]
                 else:
                     asset_to_draw = cache["tinted_white"]
 
-                # 4. POSICIONAMIENTO Y DIBUJADO (Bitwise - Muy Rápido)
                 head_ratio = 0.35
                 y1, x1 = cy - int(render_h * head_ratio), cx - render_w // 2
                 y1_s, y2_s = max(0, y1), min(h, y1 + render_h)
@@ -501,9 +449,6 @@ class FaceAnalyzer:
                     if cache["mask"] is not None:
                         m_inv = cache["inv_mask"][ay1:ay2, ax1:ax2]
                         a_roi = asset_to_draw[ay1:ay2, ax1:ax2]
-                        
-                        # Operación Bitwise: Limpia fondo y suma asset
-                        # background = (roi & ~mask) + asset
                         roi_bg = cv2.bitwise_and(roi, roi, mask=m_inv)
                         img[y1_s:y2_s, x1_s:x2_s] = cv2.add(roi_bg, a_roi)
                     else:
@@ -512,47 +457,36 @@ class FaceAnalyzer:
             except Exception as e:
                 print(f"Error renderizando guía: {e}")
 
-        # 5. FALLBACK: BRACKETS HUD
-        # Reemplazamos las elipses por esquinas estilizadas "HUD"
-        sc_len = int(base * 0.04) # Longitud de los brackets
-        
-        # --- ESQUINAS SUPERIORES (Frente) ---
-        # Izquierda
+        sc_len = int(base * 0.04)
+
         cv2.line(img, (cx - rx, cy - ry), (cx - rx + sc_len, cy - ry), color, thickness + 1)
         cv2.line(img, (cx - rx, cy - ry), (cx - rx, cy - ry + sc_len), color, thickness + 1)
-        # Derecha
+
         cv2.line(img, (cx + rx, cy - ry), (cx + rx - sc_len, cy - ry), color, thickness + 1)
         cv2.line(img, (cx + rx, cy - ry), (cx + rx, cy - ry + sc_len), color, thickness + 1)
 
-        # --- ESQUINAS INFERIORES (Mandíbula) ---
-        # Izquierda
         cv2.line(img, (cx - rx, cy + ry), (cx - rx + sc_len, cy + ry), color, thickness + 1)
         cv2.line(img, (cx - rx, cy + ry), (cx - rx, cy + ry - sc_len), color, thickness + 1)
-        # Derecha
+
         cv2.line(img, (cx + rx, cy + ry), (cx + rx - sc_len, cy + ry), color, thickness + 1)
         cv2.line(img, (cx + rx, cy + ry), (cx + rx, cy + ry - sc_len), color, thickness + 1)
 
-        # 2. GUIA DE HOMBROS (Líneas horizontales sutiles)
         sh_y = int(cy + ry * 1.5)
         sh_x_ext = int(rx * 1.8)
         cv2.line(img, (cx - sh_x_ext, sh_y), (cx - rx, sh_y), color, 1, cv2.LINE_AA)
         cv2.line(img, (cx + rx, sh_y), (cx + sh_x_ext, sh_y), color, 1, cv2.LINE_AA)
 
-        # 3. MARCAS LATERALES (Estilo HUD técnico)
         dash_len = 5
         cv2.line(img, (cx - rx - 10, cy), (cx - rx, cy), color, 1)
         cv2.line(img, (cx + rx, cy), (cx + rx + 10, cy), color, 1)
 
     def draw_countdown_ring(self, img, w, h, progress):
-        """Anillo de progreso circular."""
         cx, cy = w // 2, int(h * 0.35)
         base = min(w, h)
-        r = int(base * 0.22) # Un poco más grande que el rostro
-        
-        # Fondo del anillo (gris sutil)
+        r = int(base * 0.22)
+
         cv2.circle(img, (cx, cy), r, (50, 50, 50), 4, cv2.LINE_AA)
-        
-        # Círculo de progreso (verde brillante)
+
         angle = int(360 * progress)
         cv2.ellipse(img, (cx, cy), (r, r), -90, 0, angle, (76, 175, 80), 6, cv2.LINE_AA)
 
