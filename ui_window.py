@@ -2,7 +2,7 @@ import cv2
 import time
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLayout,
                              QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication,
-                             QSizePolicy)
+                             QSizePolicy, QMessageBox)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QIcon
 import numpy as np
@@ -23,8 +23,18 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon("assets/logo.png"))
         self.resize(1280, 720)
         self.setStyleSheet("""
-            QMainWindow { background-color: #1e1e1e; }
+            QMainWindow, QMessageBox { background-color: #1e1e1e; }
             QLabel { color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
+            
+            QMessageBox QPushButton {
+                background-color: #007acc;
+                color: white;
+                border-radius: 4px;
+                padding: 6px 15px;
+                min-width: 70px;
+                font-weight: bold;
+            }
+            QMessageBox QPushButton:hover { background-color: #0062a3; }
 
             QGroupBox {
                 border: 1px solid #3e3e42;
@@ -684,7 +694,15 @@ class MainWindow(QMainWindow):
 
     def handle_capture_click(self):
         if self.showing_preview:
-            self.reset_session()
+            respuesta = QMessageBox.question(
+                self,
+                "Descartar Captura",
+                "¿Estás seguro de que deseas descartar esta fotografía?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+
+            if respuesta == QMessageBox.StandardButton.Yes:
+                self.reset_session()
         else:
             self.save_photo()
 
@@ -722,6 +740,12 @@ class MainWindow(QMainWindow):
             filename = f"ID_FINAL_{int(time.time())}.jpg"
             cv2.imwrite(filename, final_img)
             print(f"Foto guardada: {filename}")
+
+            QMessageBox.information(
+                self,
+                "Guardado Exitoso",
+                f"¡El carnet se ha guardado correctamente!\n\nArchivo: {filename}"
+            )
 
             self.reset_session()
 
