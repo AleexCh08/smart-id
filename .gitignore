@@ -1,8 +1,10 @@
 .venv/
 .idea/
+.dist/
 __pycache__/
 *.pyc
 *.jpg
 *.png
+*.spec
 !assets/logo.png
 .python-version

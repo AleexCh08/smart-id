@@ -436,6 +436,7 @@ class MainWindow(QMainWindow):
             self.image_label.clear()
             self.image_label.setText("Esperando cámara...")
             self.image_label.setStyleSheet("color: #666; font-size: 16px;")
+            self.reset_checklist_ui()
 
             # Restaurar botón
             self.btn_camera_toggle.setText("INICIAR CÁMARA")
@@ -615,6 +616,12 @@ class MainWindow(QMainWindow):
                 # Fallo: Icono rojo suave, texto gris claro (no rojo chillón para no estresar)
                 label.setText(f"✕  {text}")
                 label.setStyleSheet("color: #d32f2f; font-size: 13px; padding: 2px;")
+
+    def reset_checklist_ui(self):
+        for key, label in self.check_labels.items():
+            text = self.checks_config[key]
+            label.setText(f"⚪  {text}")
+            label.setStyleSheet("color: #666; font-size: 13px; padding: 2px;")
 
     def save_photo(self):
         if self.current_processed_frame is None: return
