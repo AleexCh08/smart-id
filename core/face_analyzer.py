@@ -38,9 +38,9 @@ class FaceAnalyzer:
         self.TH_EAR = 0.20
         self.TH_GAZE = 0.08
         self.TH_MOUTH = 0.30
-        self.TH_SMILE = 0.40
-        self.TH_FROWN = 0.70
-        self.TH_EYEBROW = 0.12
+        self.TH_SMILE = 0.43
+        self.TH_FROWN = 0.80
+        self.TH_EYEBROW = 0.16
         self.TH_BG_STD = 60.0
         self.TH_OCCLUSION = 50.0
         self.TH_LIGHT_UNIFORM = 40.0
