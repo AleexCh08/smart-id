@@ -24,7 +24,8 @@ def main():
     try:
         import os
         os.environ["OPENCV_OPENCL_DEVICE"] = "gpu"
-    except:        pass
+    except:
+        pass
 
     window = MainWindow()
     window.show()
