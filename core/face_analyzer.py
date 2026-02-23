@@ -476,7 +476,6 @@ class FaceAnalyzer:
         cv2.line(img, (cx - sh_x_ext, sh_y), (cx - rx, sh_y), color, 1, cv2.LINE_AA)
         cv2.line(img, (cx + rx, sh_y), (cx + sh_x_ext, sh_y), color, 1, cv2.LINE_AA)
 
-        dash_len = 5
         cv2.line(img, (cx - rx - 10, cy), (cx - rx, cy), color, 1)
         cv2.line(img, (cx + rx, cy), (cx + rx + 10, cy), color, 1)
 
