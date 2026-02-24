@@ -7,4 +7,5 @@ __pycache__/
 *.png
 *.spec
 !assets/logo.png
+!assets/guide.png
 .python-version
