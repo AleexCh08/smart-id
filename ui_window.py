@@ -604,7 +604,18 @@ class MainWindow(QMainWindow):
             if self.is_auto_capturing:
                 total_time = 3.0
                 progress = (total_time - (self.countdown_value - 0.5)) / total_time
-                self.analyzer.draw_countdown_ring(analyzed_img, analyzed_img.shape[1], analyzed_img.shape[0], progress)
+                # Aseguramos que el progreso no se pase de 1.0 por los decimales de tiempo
+                progress = max(0.0, min(1.0, progress))
+
+                # Alterna entre style=1 (Barra) y style=2 (Esquinas) para probar
+                self.analyzer.draw_countdown_minimalist(
+                    analyzed_img,
+                    analyzed_img.shape[1],
+                    analyzed_img.shape[0],
+                    progress,
+                    pts=pts,
+                    style=1
+                )
 
             if is_ready:
                 self.current_processed_frame = processed_img

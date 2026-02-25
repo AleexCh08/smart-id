@@ -484,15 +484,52 @@ class FaceAnalyzer:
         cv2.line(img, (cx - rx - 10, cy), (cx - rx, cy), color, 1)
         cv2.line(img, (cx + rx, cy), (cx + rx + 10, cy), color, 1)
 
-    def draw_countdown_ring(self, img, w, h, progress):
-        cx, cy = w // 2, int(h * 0.35)
-        base = min(w, h)
-        r = int(base * 0.22)
+    def draw_countdown_minimalist(self, img, w, h, progress, pts=None, style=1):
+        if style == 1:
+            # ESTILO 1: Barra de progreso flotante e inferior (Estilo iOS/Android)
+            bar_w = int(w * 0.5)  # Ocupa el 50% del ancho de la pantalla
+            bar_h = 6
+            x = (w - bar_w) // 2
+            y = h - 50  # Un poco separada del borde inferior
 
-        cv2.circle(img, (cx, cy), r, (50, 50, 50), 4, cv2.LINE_AA)
+            # Fondo de la barra (Gris oscuro)
+            cv2.rectangle(img, (x, y), (x + bar_w, y + bar_h), (50, 50, 50), -1, cv2.LINE_AA)
+            # Relleno de progreso (Verde)
+            cv2.rectangle(img, (x, y), (x + int(bar_w * progress), y + bar_h), (76, 175, 80), -1, cv2.LINE_AA)
 
-        angle = int(360 * progress)
-        cv2.ellipse(img, (cx, cy), (r, r), -90, 0, angle, (76, 175, 80), 6, cv2.LINE_AA)
+        elif style == 2:
+            # ESTILO 2: Animación de las esquinas del rostro cerrándose
+            if pts is not None and len(pts) > 0:
+                x1, y1 = np.clip(np.min(pts, axis=0), 0, [w, h])
+                x2, y2 = np.clip(np.max(pts, axis=0), 0, [w, h])
+
+                box_w = x2 - x1
+                box_h = y2 - y1
+
+                # Longitud máxima necesaria para que las líneas se toquen en el centro
+                max_len_x = box_w // 2
+                max_len_y = box_h // 2
+
+                # La longitud arranca en 30px (como tus brackets originales) y crece
+                base_len = 30
+                current_len_x = int(base_len + (max_len_x - base_len) * progress)
+                current_len_y = int(base_len + (max_len_y - base_len) * progress)
+
+                color = (76, 175, 80)
+                thickness = 4  # Más grueso que el original para que destaque al animarse
+
+                # Esquina Superior Izquierda
+                cv2.line(img, (x1, y1), (x1 + current_len_x, y1), color, thickness)
+                cv2.line(img, (x1, y1), (x1, y1 + current_len_y), color, thickness)
+                # Esquina Superior Derecha
+                cv2.line(img, (x2, y1), (x2 - current_len_x, y1), color, thickness)
+                cv2.line(img, (x2, y1), (x2, y1 + current_len_y), color, thickness)
+                # Esquina Inferior Izquierda
+                cv2.line(img, (x1, y2), (x1 + current_len_x, y2), color, thickness)
+                cv2.line(img, (x1, y2), (x1, y2 - current_len_y), color, thickness)
+                # Esquina Inferior Derecha
+                cv2.line(img, (x2, y2), (x2 - current_len_x, y2), color, thickness)
+                cv2.line(img, (x2, y2), (x2, y2 - current_len_y), color, thickness)
 
     def check_gaze(self, lms):
         def get_off(iris, l, r):
