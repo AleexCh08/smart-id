@@ -10,7 +10,7 @@ class FaceAnalyzer:
         self.mp_face_mesh = mp.solutions.face_mesh
         # SI ES CPU: Apagamos refine_landmarks para ganar velocidad (modelo ligero)
         # SI ES GPU: Lo encendemos para máxima precisión (modelo pesado)
-        self.refine_iris = use_gpu_mode
+        self.refine_iris = True
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             max_num_faces=1,
             refine_landmarks=self.refine_iris,  # Esto activa los puntos del iris
@@ -213,13 +213,18 @@ class FaceAnalyzer:
             l_ear, r_ear = self.ear(pts[self.LEFT_EYE]), self.ear(pts[self.RIGHT_EYE])
             if (l_ear + r_ear) / 2 > self.TH_EAR:
                 status["eyes"] = True
-                if self.refine_iris and len(lms) > 470: # Protección extra
+                if len(lms) > 470:
                     g_ok, g_off = self.check_gaze(lms)
                     status["gaze"] = g_ok
                     metrics["gaze"] = g_off
                 else:
-                    status["gaze"] = True
+                    status["gaze"] = False
                     metrics["gaze"] = 0
+            else:
+                # Si los ojos están cerrados, por lógica no puede estar mirando al frente
+                status["eyes"] = False
+                status["gaze"] = False
+                metrics["gaze"] = 0
 
             # Boca Cerrada
             m_ratio = self.mouth_ratio(pts[self.MOUTH])
