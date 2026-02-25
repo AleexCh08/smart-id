@@ -2,7 +2,7 @@ import cv2
 import time
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLayout,
                              QSlider, QGroupBox, QPushButton, QCheckBox, QGridLayout, QApplication,
-                             QSizePolicy, QMessageBox)
+                             QSizePolicy, QMessageBox, QToolBox)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QIcon
 import numpy as np
@@ -23,6 +23,9 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon("assets/logo.png"))
         self.resize(1280, 720)
         self.setStyleSheet("""
+            * {
+                outline: none;
+            }
             QMainWindow, QMessageBox { background-color: #1e1e1e; }
             QLabel { color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
             
@@ -108,7 +111,8 @@ class MainWindow(QMainWindow):
         self.main_layout.addWidget(self.video_container, stretch=3)
 
         self.sidebar_container = QWidget()
-        self.sidebar_container.setStyleSheet("background-color: #1e1e1e; border-left: 1px solid #333;")
+        self.sidebar_container.setObjectName("RightPanel")
+        self.sidebar_container.setStyleSheet("#RightPanel { background-color: #1e1e1e; border-left: 1px solid #333; }")
         self.controls_layout = QVBoxLayout(self.sidebar_container)
         self.controls_layout.setContentsMargins(20, 20, 20, 20)
         self.controls_layout.setSpacing(15)
@@ -137,59 +141,134 @@ class MainWindow(QMainWindow):
         self.setup_image_controls()
         self.setup_checklist_controls()
         self.setup_advanced_controls()
-        self.setup_debug_panel()
         self.controls_layout.addStretch()
 
     def setup_left_debug_panel(self):
         self.left_debug_container = QWidget()
-        self.left_debug_container.setFixedWidth(250)
-        self.left_debug_container.setStyleSheet("background-color: #252526; border-right: 1px solid #333;")
+        self.left_debug_container.setFixedWidth(280)
+        self.left_debug_container.setObjectName("LeftPanel")
+        self.left_debug_container.setStyleSheet(
+            "#LeftPanel { background-color: #252526; border-right: 1px solid #333; }")
         layout = QVBoxLayout(self.left_debug_container)
         layout.setContentsMargins(15, 20, 15, 20)
-        layout.setSpacing(10)
+        layout.setSpacing(15)
 
+        # TÍTULO Y ACORDEÓN DE CALIBRACIÓN
         title = QLabel("CALIBRACIÓN")
-        title.setStyleSheet("font-weight: bold; color: #4dc4ff; font-size: 14px; margin-bottom: 10px;")
+        title.setStyleSheet("font-weight: bold; color: #aaa; font-size: 12px;")
         layout.addWidget(title)
+
+        self.toolbox = QToolBox()
+        self.toolbox.setStyleSheet("""
+            QToolBox::tab { background-color: #333; color: #e0e0e0; border-radius: 4px; }
+            QToolBox::tab:selected { font-weight: bold; background-color: #007acc; color: white; }
+        """)
+
         self.threshold_sliders = {}
 
-        sliders_cfg = [
-            ("blur", "Nitidez (Blur)", 0, 100, 30, 10),
-            ("occlusion", "Oclusión (Color)", 10, 100, 50, 1),
-            ("ear", "Ojos (EAR)", 10, 40, 20, 100),
-            ("gaze", "Mirada (Gaze)", 1, 30, 8, 100),
-            ("yaw", "Giro (Yaw)", 5, 45, 15, 1),
-            ("pitch", "Inclin. (Pitch)", 5, 45, 15, 1),
-            ("roll", "Rotación (Roll)", 5, 45, 12, 1),
-            ("mouth", "Boca (Ratio)", 5, 80, 30, 100),
-            ("smile", "Sonrisa (Max)", 25, 60, 43, 100),
-            ("frown", "Ceño (Min)", 50, 90, 80, 100),
-            ("eyebrow", "Cejas (Max)", 8, 20, 16, 100),
-            ("bg", "Fondo (STD)", 10, 100, 40, 1),
-            ("dist_min", "Dist. Min", 5, 30, 12, 100),
-            ("dist_max", "Dist. Max", 20, 50, 22, 100),
-        ]
+        slider_groups = {
+            "Estimación de Pose": [
+                ("yaw", "Giro (Yaw)", 5, 45, 15, 1),
+                ("pitch", "Inclin. (Pitch)", 5, 45, 15, 1),
+                ("roll", "Rotación (Roll)", 5, 45, 12, 1),
+            ],
+            "Expresión Facial": [
+                ("mouth", "Boca (Ratio)", 5, 80, 30, 100),
+                ("smile", "Sonrisa (Max)", 25, 60, 43, 100),
+                ("frown", "Ceño (Min)", 50, 90, 80, 100),
+                ("eyebrow", "Cejas (Max)", 8, 20, 16, 100),
+            ],
+            "Ojos y Mirada": [
+                ("ear", "Ojos (EAR)", 10, 40, 20, 100),
+                ("gaze", "Mirada (Gaze)", 1, 30, 8, 100),
+            ],
+            "Calidad y Entorno": [
+                ("blur", "Nitidez (Blur)", 0, 100, 30, 10),
+                ("occlusion", "Oclusión (Color)", 10, 100, 50, 1),
+                ("bg", "Fondo (STD)", 10, 100, 40, 1),
+            ],
+            "Posicionamiento": [
+                ("dist_min", "Dist. Min", 5, 30, 12, 100),
+                ("dist_max", "Dist. Max", 20, 50, 22, 100),
+            ]
+        }
 
-        for key, name, v_min, v_max, v_def, scale in sliders_cfg:
-            lbl_box = QHBoxLayout()
-            lbl_name = QLabel(name)
-            lbl_name.setStyleSheet("color: #aaa; font-size: 11px;")
-            lbl_val = QLabel(str(v_def/scale if scale > 1 else v_def))
-            lbl_val.setStyleSheet("color: #4dc4ff; font-weight: bold;")
-            lbl_box.addWidget(lbl_name)
-            lbl_box.addStretch()
-            lbl_box.addWidget(lbl_val)
-            layout.addLayout(lbl_box)
+        for group_name, sliders in slider_groups.items():
+            page_widget = QWidget()
+            page_layout = QVBoxLayout(page_widget)
+            page_layout.setContentsMargins(5, 10, 5, 10)
 
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(v_min, v_max)
-            slider.setValue(v_def)
-            slider.valueChanged.connect(lambda v, k=key, s=scale, l=lbl_val: self.on_threshold_changed(k, v, s, l))
-            layout.addWidget(slider)
-            self.threshold_sliders[key] = (slider, scale, lbl_val)
-            layout.addSpacing(5)
+            page_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
+            for key, name, v_min, v_max, v_def, scale in sliders:
+                lbl_box = QHBoxLayout()
+                lbl_name = QLabel(name)
+                lbl_name.setStyleSheet("color: #aaa; font-size: 11px;")
+                lbl_val = QLabel(str(v_def / scale if scale > 1 else v_def))
+                lbl_val.setStyleSheet("color: #4dc4ff; font-weight: bold; font-size: 11px;")
+
+                lbl_box.addWidget(lbl_name)
+                lbl_box.addStretch()
+                lbl_box.addWidget(lbl_val)
+                page_layout.addLayout(lbl_box)
+
+                slider = QSlider(Qt.Orientation.Horizontal)
+                slider.setRange(v_min, v_max)
+                slider.setValue(v_def)
+                slider.valueChanged.connect(lambda v, k=key, s=scale, l=lbl_val: self.on_threshold_changed(k, v, s, l))
+
+                page_layout.addWidget(slider)
+                self.threshold_sliders[key] = (slider, scale, lbl_val)
+                page_layout.addSpacing(5)
+
+            page_layout.addStretch()
+
+            self.toolbox.addItem(page_widget, group_name)
+
+        layout.addWidget(self.toolbox)
+
+        # SEPARADOR PARA AJUSTAR ESPACIO
         layout.addStretch()
+
+        # DATOS EN TIEMPO REAL (Anclados abajo)
+        self.debug_group = QGroupBox("Datos en Tiempo Real")
+        self.debug_group.setStyleSheet("""
+            QGroupBox { border: 1px solid #444; border-radius: 4px; margin-top: 15px; }
+            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top center; padding: 0 5px; color: #4dc4ff; }
+            QLabel { color: #00ff00; font-family: 'Consolas', monospace; font-size: 11px; }
+        """)
+        debug_layout = QGridLayout()
+        debug_layout.setHorizontalSpacing(10)
+
+        self.lbl_yaw = QLabel("Yaw: 0")
+        self.lbl_pitch = QLabel("Pitch: 0")
+        self.lbl_roll = QLabel("Roll: 0")
+        self.lbl_blur = QLabel("Blur: 0")
+        self.lbl_light = QLabel("Luz: 0")
+        self.lbl_light_dev = QLabel("Dev Luz: 0")
+        self.lbl_gaze = QLabel("Gaze: 0")
+        self.lbl_mouth = QLabel("Boca: 0")
+        self.lbl_smile = QLabel("Sonrisa: 0")
+
+        # Ancho fijo para evitar temblores al cambiar los números
+        for lbl in [self.lbl_yaw, self.lbl_pitch, self.lbl_roll, self.lbl_blur,
+                    self.lbl_light, self.lbl_light_dev, self.lbl_gaze, self.lbl_mouth, self.lbl_smile]:
+            lbl.setMinimumWidth(110)
+
+        debug_layout.addWidget(self.lbl_yaw, 0, 0)
+        debug_layout.addWidget(self.lbl_pitch, 0, 1)
+        debug_layout.addWidget(self.lbl_roll, 1, 0)
+        debug_layout.addWidget(self.lbl_blur, 1, 1)
+        debug_layout.addWidget(self.lbl_light, 2, 0)
+        debug_layout.addWidget(self.lbl_light_dev, 2, 1)
+        debug_layout.addWidget(self.lbl_gaze, 3, 0)
+        debug_layout.addWidget(self.lbl_mouth, 4, 0)
+        debug_layout.addWidget(self.lbl_smile, 4, 1)
+
+        self.debug_group.setLayout(debug_layout)
+        layout.addWidget(self.debug_group)
+
+        # Ocultamos el panel al iniciar
         self.left_debug_container.setVisible(False)
         self.main_layout.insertWidget(0, self.left_debug_container)
 
@@ -364,31 +443,6 @@ class MainWindow(QMainWindow):
         group.setLayout(layout)
         self.controls_layout.addWidget(group)
 
-    def setup_debug_panel(self):
-        self.debug_group = QGroupBox("Datos en Tiempo Real (Debug)")
-        self.debug_group.setStyleSheet("background-color: #333; color: #00ff00; font-family: Consolas;")
-        layout = QGridLayout()
-
-        self.lbl_yaw = QLabel("Yaw: 0")
-        self.lbl_pitch = QLabel("Pitch: 0")
-        self.lbl_roll = QLabel("Roll: 0")
-        self.lbl_blur = QLabel("Blur: 0")
-        self.lbl_light = QLabel("Luz: 0")
-        self.lbl_gaze = QLabel("Gaze: 0")
-        self.lbl_mouth = QLabel("Mouth: 0")
-
-        layout.addWidget(self.lbl_yaw, 0, 0)
-        layout.addWidget(self.lbl_pitch, 0, 1)
-        layout.addWidget(self.lbl_roll, 1, 0)
-        layout.addWidget(self.lbl_blur, 1, 1)
-        layout.addWidget(self.lbl_light, 2, 0)
-        layout.addWidget(self.lbl_gaze, 2, 1)
-        layout.addWidget(self.lbl_mouth, 3, 0)
-
-        self.debug_group.setLayout(layout)
-        self.controls_layout.addWidget(self.debug_group)
-        self.debug_group.setVisible(False)
-
     def toggle_camera(self):
         if not self.thread.isRunning():
             self.camera_active = True
@@ -428,7 +482,6 @@ class MainWindow(QMainWindow):
 
     def toggle_debug_view(self, checked):
         self.debug_mode = checked
-        self.debug_group.setVisible(checked)
         self.left_debug_container.setVisible(checked)
 
         if not checked:
@@ -461,17 +514,26 @@ class MainWindow(QMainWindow):
 
                 if self.debug_mode and metrics:
                     try:
-                        self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
-                        self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
-                        self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
-                        self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
-                        self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
-                        self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
-                        self.lbl_mouth.setText(
-                            f"Boca: {metrics.get('mouth', 0):.3f} | Sonrisa: {metrics.get('smile', 0):.3f}")
+                        # Formatear a espacios fijos ayuda a prevenir saltos si el número cambia bruscamente
+                        self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0):.1f}°")
+                        self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0):.1f}°")
+                        self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0):.1f}°")
+                        self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0):.1f}")
 
+                        # Textos separados
+                        self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0):.1f}")
+
+                        # En caso de que tengas 'area' en vez de 'lighting_dev'
                         if "area" in metrics:
-                             self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Área: {metrics.get('area', 0)}")
+                            self.lbl_light_dev.setText(f"Área: {metrics.get('area', 0):.1f}")
+                        else:
+                            self.lbl_light_dev.setText(f"Dev: {metrics.get('lighting_dev', 0):.1f}")
+
+                        self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
+
+                        # Textos separados
+                        self.lbl_mouth.setText(f"Boca: {metrics.get('mouth', 0):.3f}")
+                        self.lbl_smile.setText(f"Sonrisa: {metrics.get('smile', 0):.3f}")
                     except:
                         pass
             else:
@@ -480,14 +542,28 @@ class MainWindow(QMainWindow):
 
                     if self.debug_mode and metrics:
                         try:
-                            self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0)}°")
-                            self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0)}°")
-                            self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0)}°")
-                            self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0)}")
-                            self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0)} | Dev: {metrics.get('lighting_dev', 0)}")
+                            # Formatear a espacios fijos ayuda a prevenir saltos si el número cambia bruscamente
+                            self.lbl_yaw.setText(f"Yaw: {metrics.get('yaw', 0):.1f}°")
+                            self.lbl_pitch.setText(f"Pitch: {metrics.get('pitch', 0):.1f}°")
+                            self.lbl_roll.setText(f"Roll: {metrics.get('roll', 0):.1f}°")
+                            self.lbl_blur.setText(f"Blur: {metrics.get('blur', 0):.1f}")
+
+                            # Textos separados
+                            self.lbl_light.setText(f"Luz: {metrics.get('brightness', 0):.1f}")
+
+                            # En caso de que tengas 'area' en vez de 'lighting_dev'
+                            if "area" in metrics:
+                                self.lbl_light_dev.setText(f"Área: {metrics.get('area', 0):.1f}")
+                            else:
+                                self.lbl_light_dev.setText(f"Dev: {metrics.get('lighting_dev', 0):.1f}")
+
                             self.lbl_gaze.setText(f"Gaze: {metrics.get('gaze', 0):.3f}")
-                            self.lbl_mouth.setText(f"Mouth: {metrics.get('mouth', 0):.3f}")
-                        except: pass
+
+                            # Textos separados
+                            self.lbl_mouth.setText(f"Boca: {metrics.get('mouth', 0):.3f}")
+                            self.lbl_smile.setText(f"Sonrisa: {metrics.get('smile', 0):.3f}")
+                        except:
+                            pass
 
                     analyzed_img = processed_img.copy()
                     h, w, _ = analyzed_img.shape
