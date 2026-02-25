@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLay
                              QSizePolicy, QMessageBox, QToolBox)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QImage, QPixmap, QIcon
+import qtawesome as qta
 import numpy as np
 import winsound
 
@@ -388,27 +389,45 @@ class MainWindow(QMainWindow):
         layout.setSpacing(5)
 
         self.checks_config = {
-            "face_detected": "Rostro Detectado",
-            "no_hands": "Rostro Sin Manos",
-            "no_occlusion": "Rostro Visible (Sin Objetos)",
-            "centered": "Rostro Centrado",
-            "distance": "Distancia Correcta",
-            "pose": "Postura Correcta",
-            "gaze": "Mirada al Frente",
-            "eyes": "Ojos Abiertos",
-            "mouth": "Boca Cerrada",
-            "neutral_exp": "Expresión Neutra",
-            "lighting": "Iluminación General",
-            "lighting_uniform": "Luz Uniforme",
-            "sharpness": "Enfoque",
-            "background_ok": "Fondo Uniforme"
+            "face_detected": ("mdi.face-recognition", "Rostro Detectado"),
+            "no_hands": ("mdi.hand-right", "Rostro Sin Manos"),
+            "no_occlusion": ("mdi.glasses", "Rostro Visible (Sin Objetos)"),
+            "centered": ("mdi.crosshairs", "Rostro Centrado"),
+            "distance": ("mdi.human-male-height", "Distancia Correcta"),
+            "pose": ("mdi.axis-arrow", "Postura Correcta"),
+            "gaze": ("mdi.eye-check", "Mirada al Frente"),
+            "eyes": ("mdi.eye-outline", "Ojos Abiertos"),
+            "mouth": ("fa5.meh-blank", "Boca Cerrada"),
+            "neutral_exp": ("mdi.emoticon-neutral-outline", "Expresión Neutra"),
+            "lighting": ("mdi.lightbulb-on-outline", "Iluminación General"),
+            "lighting_uniform": ("mdi.theme-light-dark", "Luz Uniforme"),
+            "sharpness": ("mdi.image-filter-center-focus", "Enfoque"),
+            "background_ok": ("mdi.texture-box", "Fondo Uniforme")
         }
 
-        for key, text in self.checks_config.items():
-            lbl = QLabel(f"⚪  {text}")
-            lbl.setStyleSheet("color: #666; font-size: 13px; padding: 2px;")
-            layout.addWidget(lbl)
-            self.check_labels[key] = lbl
+        self.check_widgets = {}
+
+        for key, (icon_name, text) in self.checks_config.items():
+            row_layout = QHBoxLayout()
+            row_layout.setSpacing(10)
+            row_layout.setContentsMargins(5, 0, 5, 0)
+
+            # Contenedor del Icono
+            lbl_icon = QLabel()
+            lbl_icon.setFixedSize(20, 20)
+
+            # Contenedor del Texto
+            lbl_text = QLabel(text)
+            lbl_text.setStyleSheet("color: #666; font-size: 13px;")
+
+            row_layout.addWidget(lbl_icon)
+            row_layout.addWidget(lbl_text)
+            row_layout.addStretch()
+
+            layout.addLayout(row_layout)
+
+            # Guardamos las referencias para actualizarlas en tiempo real
+            self.check_widgets[key] = (lbl_icon, lbl_text, icon_name)
 
         layout.addSpacing(10)
         self.buttons_layout = QHBoxLayout()
@@ -642,20 +661,34 @@ class MainWindow(QMainWindow):
             print(f"Error en el hilo de UI: {e}")
 
     def update_checklist_ui(self, status):
-        for key, label in self.check_labels.items():
-            text = self.checks_config[key]
+        face_detected = status.get("face_detected", False)
+
+        for key, (lbl_icon, lbl_text, icon_name) in self.check_widgets.items():
+
+            # Reglas inactivas (cuando no hay rostro)
+            if key != "face_detected" and not face_detected:
+                color = "#444444"  # Gris oscuro
+                lbl_text.setStyleSheet(f"color: {color}; font-size: 13px;")
+                lbl_icon.setPixmap(qta.icon(icon_name, color=color).pixmap(20, 20))
+                continue
+
+            # Validación en tiempo real
             if status.get(key, False):
-                label.setText(f"✓  {text}")
-                label.setStyleSheet("color: #4caf50; font-weight: bold; font-size: 13px; padding: 2px;")
+                # Validado
+                color = "#4caf50"  # Verde éxito
+                lbl_text.setStyleSheet(f"color: {color}; font-weight: bold; font-size: 13px;")
+                lbl_icon.setPixmap(qta.icon(icon_name, color=color).pixmap(20, 20))
             else:
-                label.setText(f"✕  {text}")
-                label.setStyleSheet("color: #d32f2f; font-size: 13px; padding: 2px;")
+                # Falló
+                color = "#e57373"  # Rojo suave
+                lbl_text.setStyleSheet(f"color: {color}; font-size: 13px;")
+                lbl_icon.setPixmap(qta.icon(icon_name, color=color).pixmap(20, 20))
 
     def reset_checklist_ui(self):
-        for key, label in self.check_labels.items():
-            text = self.checks_config[key]
-            label.setText(f"⚪  {text}")
-            label.setStyleSheet("color: #666; font-size: 13px; padding: 2px;")
+        for key, (lbl_icon, lbl_text, icon_name) in self.check_widgets.items():
+            color = "#444444"
+            lbl_text.setStyleSheet(f"color: {color}; font-size: 13px;")
+            lbl_icon.setPixmap(qta.icon(icon_name, color=color).pixmap(20, 20))
 
     def save_photo(self):
         if self.current_processed_frame is None: return
