@@ -384,7 +384,7 @@ class MainWindow(QMainWindow):
         self.slider_contrast.setValue(0)
 
     def setup_checklist_controls(self):
-        group = QGroupBox("VALIDACIÓN DE CALIDAD")
+        self.group_checklist = QGroupBox("VALIDACIÓN DE CALIDAD")
         layout = QVBoxLayout()
         layout.setSpacing(5)
 
@@ -458,9 +458,15 @@ class MainWindow(QMainWindow):
         self.btn_save_final.setVisible(False)
         self.buttons_layout.addWidget(self.btn_save_final)
 
-        layout.addLayout(self.buttons_layout)
-        group.setLayout(layout)
-        self.controls_layout.addWidget(group)
+        self.btn_capture.setIcon(qta.icon('fa5s.camera', color='#555'))
+        self.btn_save_final.setIcon(qta.icon('fa5s.save', color='white'))
+
+        self.group_checklist.setLayout(layout)
+        self.controls_layout.addWidget(self.group_checklist)
+
+        self.controls_layout.addSpacing(10)
+
+        self.controls_layout.addLayout(self.buttons_layout)
 
     def toggle_camera(self):
         if not self.thread.isRunning():
@@ -710,20 +716,27 @@ class MainWindow(QMainWindow):
             )
 
             if self.preview_raw_img is not None:
-                self.btn_capture.setText("DESCARTAR")
+                self.btn_capture.setText(" DESCARTAR")
+                self.btn_capture.setIcon(qta.icon('fa5s.trash-alt', color='white'))  # Icono de papelera
                 self.btn_capture.setStyleSheet("""
-                    QPushButton { 
-                        background-color: #dc3545; 
-                        color: white; 
-                        border-radius: 6px; 
-                        font-weight: bold; 
-                        border: none; 
-                        font-size: 13px; 
-                    }
-                    QPushButton:hover { background-color: #c82333; }
-                """)
+                                QPushButton { 
+                                    background-color: #dc3545; 
+                                    color: white; 
+                                    border-radius: 6px; 
+                                    font-weight: bold; 
+                                    border: none; 
+                                    font-size: 13px; 
+                                }
+                                QPushButton:hover { background-color: #c82333; }
+                            """)
                 self.btn_capture.setEnabled(True)
                 self.btn_save_final.setVisible(True)
+
+                # --- MAGIA UX: Ocultar ruido visual ---
+                self.btn_camera_toggle.setVisible(False)
+                self.group_checklist.setVisible(False)
+                self.group_advanced.setVisible(False)
+
                 self.update_preview_display()
             else:
                 print("Error: get_preview_data devolvió None")
@@ -747,7 +760,7 @@ class MainWindow(QMainWindow):
         self.analyzer = FaceAnalyzer(use_gpu_mode=checked)
 
     def setup_advanced_controls(self):
-        group = QGroupBox("OPCIONES AVANZADAS")
+        self.group_advanced = QGroupBox("OPCIONES AVANZADAS")
         layout = QVBoxLayout()
         layout.setSpacing(10)
         layout.setContentsMargins(15, 20, 15, 15)
@@ -773,8 +786,8 @@ class MainWindow(QMainWindow):
         self.chk_debug.toggled.connect(self.toggle_debug_view)
         layout.addWidget(self.chk_debug)
 
-        group.setLayout(layout)
-        self.controls_layout.addWidget(group)
+        self.group_advanced.setLayout(layout)
+        self.controls_layout.addWidget(self.group_advanced)
 
     def start_auto_capture(self):
         if not self.is_auto_capturing:
@@ -876,13 +889,21 @@ class MainWindow(QMainWindow):
         self.showing_preview = False
         self.is_auto_capturing = False
         self.countdown_value = 3
-        self.preview_raw_img = None  # Limpiamos memoria
+        self.preview_raw_img = None
 
-        self.btn_save_final.setVisible(False)  # Ocultar botón Guardar
-        self.btn_capture.setText("CAPTURAR ID")
+        self.btn_save_final.setVisible(False)
+
+        # Restaurar botón de captura
+        self.btn_capture.setText(" CAPTURAR ID")
+        self.btn_capture.setIcon(qta.icon('fa5s.camera', color='gray'))
         self.btn_capture.setEnabled(False)
         self.btn_capture.setStyleSheet(
             "background-color: #444; color: gray; font-weight: bold; font-size: 14px; margin-top: 10px;")
+
+        # --- Mostrar de nuevo ---
+        self.btn_camera_toggle.setVisible(True)
+        self.group_checklist.setVisible(True)
+        self.group_advanced.setVisible(True)
 
         if not self.thread.isRunning():
             self.thread._run_flag = True

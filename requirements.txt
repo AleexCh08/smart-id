@@ -21,6 +21,8 @@ PyQt6==6.10.2
 PyQt6-Qt6==6.10.2
 PyQt6_sip==13.10.2
 python-dateutil==2.9.0.post0
+QtAwesome==1.4.1
+QtPy==2.4.3
 scipy==1.13.1
 six==1.17.0
 sounddevice==0.5.5
